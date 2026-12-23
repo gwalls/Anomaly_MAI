@@ -1,0 +1,87 @@
+local EXCLUDED_SCHEMES = {
+    companion = true,
+}
+
+local installed = false
+local binding_npc = nil
+local guarded = 0
+
+local function get_setting(key, default)
+    if zz_priler_nda_mcm and zz_priler_nda_mcm.get_config then
+        local val = zz_priler_nda_mcm.get_config(key)
+        if val ~= nil then return val end
+    end
+    return default
+end
+
+local function debug_enabled()
+    return zz_priler_nda_main and zz_priler_nda_main.is_debug_enabled
+        and zz_priler_nda_main.is_debug_enabled() == true
+end
+
+local function should_guard(npc, scheme)
+    if not npc or EXCLUDED_SCHEMES[scheme] then return false end
+    if not get_setting("mod_enabled", true) then return false end
+    if not get_setting("engine_avoidance", true) then return false end
+    if not IsStalker(npc) then return false end
+    if IsTrader and IsTrader(npc) then return false end
+    if get_object_story_id and get_object_story_id(npc:id()) then return false end
+    return true
+end
+
+local function add_guard(npc, scheme, action)
+    action:add_precondition(world_property(stalker_ids.property_anomaly, false))
+    guarded = guarded + 1
+    if debug_enabled() then
+        printf("[NDA][SCRIPT_GUARD] [%s] scheme=%s yields to anomaly planner (total %s)",
+            npc:name(), tostring(scheme), tostring(guarded))
+    end
+end
+
+local function install()
+    if installed then return end
+    if not (stalker_ids and stalker_ids.property_anomaly and world_property) then
+        printf("[NDA][SCRIPT_GUARD] engine anomaly property not exposed; guard disabled")
+        return
+    end
+    if not (xr_logic and xr_logic.assign_storage_and_bind
+        and modules and modules.add_common_precondition) then
+        printf("[NDA][SCRIPT_GUARD] scheme binding functions not found; guard disabled")
+        return
+    end
+
+    local orig_bind = xr_logic.assign_storage_and_bind
+    xr_logic.assign_storage_and_bind = function(npc, ...)
+        local prev = binding_npc
+        binding_npc = npc
+        local st = orig_bind(npc, ...)
+        binding_npc = prev
+        return st
+    end
+
+    local orig_precondition = modules.add_common_precondition
+    modules.add_common_precondition = function(scheme, action)
+        orig_precondition(scheme, action)
+        local npc = binding_npc
+        if not action or not should_guard(npc, scheme) then return end
+        add_guard(npc, scheme, action)
+    end
+
+    if xr_help_wounded and xr_help_wounded.add_to_binder then
+        local orig_help = xr_help_wounded.add_to_binder
+        xr_help_wounded.add_to_binder = function(npc, char_ini, scheme, section, st, temp)
+            orig_help(npc, char_ini, scheme, section, st, temp)
+            local action = temp and temp.action
+            if action and should_guard(npc, "help_wounded") then
+                add_guard(npc, "help_wounded", action)
+            end
+        end
+    end
+
+    installed = true
+    printf("[NDA][SCRIPT_GUARD] Scripted-action anomaly guard installed")
+end
+
+function on_game_start()
+    install()
+end
