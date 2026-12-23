@@ -150,13 +150,25 @@ end
 
 -- [ Stall Detection ]--
 
+local function add_walked(st, npc_pos)
+    if st.walk_pos then st.walked = (st.walked or 0) + npc_pos:distance_to(st.walk_pos) end
+    st.walk_pos = npc_pos
+end
+
+local function reset_walked(st, npc_pos)
+    st.walked   = 0
+    st.walk_pos = npc_pos
+end
+
 -- True once the NPC has gone npc_stuck_timeout seconds without STUCK_PROGRESS_DIST of net
 -- progress. Re-anchors on progress. anchor_key/time_key pick the state fields, so it serves
 -- both stalls.
 function stuck_since(st, anchor_key, time_key, npc_pos, now)
+    add_walked(st, npc_pos)
     if not st[anchor_key] or not st[time_key]
        or npc_pos:distance_to(st[anchor_key]) >= STUCK_PROGRESS_DIST then
         st[anchor_key], st[time_key] = npc_pos, now
+        reset_walked(st, npc_pos)
         return false
     end
     return (now - st[time_key]) > get_mcm_setting("npc_stuck_timeout", 40) * 1000
@@ -176,14 +188,19 @@ function avoidance_stalled(npc, st, npc_pos, now, stuck_ms)
         local idle = now - last_tick
         if st.restrict_start then st.restrict_start = st.restrict_start + idle end
         if st.avoid_since then st.avoid_since = st.avoid_since + idle end
+        st.walk_pos = npc_pos
+    else
+        add_walked(st, npc_pos)
     end
 
     if not st.restrict_anchor_pos or not st.restrict_start then
         st.restrict_anchor_pos = npc_pos
         st.restrict_start      = now
+        reset_walked(st, npc_pos)
     elseif npc_pos:distance_to(st.restrict_anchor_pos) >= STUCK_PROGRESS_DIST then
         st.restrict_anchor_pos = npc_pos
         st.restrict_start      = now
+        reset_walked(st, npc_pos)
     end
 
     if not st.avoid_since or not st.avoid_anchor_pos

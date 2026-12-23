@@ -139,4 +139,24 @@ do
     t.ok(st.took_damage == nil and st.contacted == nil, "contact state is cleared")
 end
 
+do
+    local w, push, npc = setup()
+    local st = {}
+    for i = 0, 10 do push.avoidance_stalled(npc, st, vec((i % 2) * 3, 0, 0), i * 2000, 40000) end
+    t.eq(st.walked, 30, "pacing adds up as distance walked")
+    push.avoidance_stalled(npc, st, vec(9, 0, 0), 22000, 40000)
+    t.eq(st.walked, 0, "progress restarts the distance walked")
+    npc._target_move = MOVE.stand
+    push.avoidance_stalled(npc, st, vec(12, 0, 0), 24000, 40000)
+    npc._target_move = nil
+    push.avoidance_stalled(npc, st, vec(13, 0, 0), 26000, 40000)
+    t.eq(st.walked, 1, "distance covered while parked is not counted")
+
+    st = {}
+    push.stuck_since(st, "a", "t", vec(0, 0, 0), 0)
+    push.stuck_since(st, "a", "t", vec(4, 0, 0), 2000)
+    push.stuck_since(st, "a", "t", vec(0, 0, 0), 4000)
+    t.eq(st.walked, 8, "distance is tracked while sprinting too")
+end
+
 t.done()

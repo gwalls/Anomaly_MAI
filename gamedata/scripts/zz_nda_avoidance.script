@@ -129,6 +129,17 @@ function log_contact_state(npc, st, npc_pos, now)
         health_text(npc))
 end
 
+local function stall_text(npc, st, anchor_pos, npc_pos, nearest)
+    local blocked = nearest and restriction_listed(safe_call(npc.in_restrictions, npc) or "", nearest.name)
+    return sformat("pos=[%.1f, %.1f, %.1f] moved=%s walked=%.1f nearest=[%s] dist=%s blocked=%s",
+        npc_pos.x, npc_pos.y, npc_pos.z,
+        anchor_pos and sformat("%.1f", npc_pos:distance_to(anchor_pos)) or "?",
+        st.walked or 0,
+        nearest and nearest.name or "none",
+        nearest and sformat("%.1f", npc_pos:distance_to(nearest.pos)) or "?",
+        tostring(blocked == true))
+end
+
 function update_npc_restrictions(npc, detection_radius)
     if not is_valid_stalker(npc) then return end
 
@@ -214,7 +225,8 @@ function update_npc_restrictions(npc, detection_radius)
                     -- TODO: add further escalation if NPCs are still stuck
                     st.push_anchor_time = current_time
                     if is_debug_enabled() then
-                        dbg_log("PUSH_THROUGH", "[%s] stuck in field mode %s", npc:name() or "?",
+                        dbg_log("PUSH_THROUGH", "[%s] stuck in field mode %s %s", npc:name() or "?",
+                            stall_text(npc, st, st.push_anchor_pos, npc_pos, nearby[1]),
                             safe_call(motion_text, npc) or "?")
                     end
                 end
@@ -466,9 +478,10 @@ function update_npc_restrictions(npc, detection_radius)
         local stuck_ms = get_mcm_setting("npc_stuck_timeout", 40) * 1000
         if avoidance_stalled(npc, st, npc_pos, current_time, stuck_ms) then
             if is_debug_enabled() then
-                dbg_log("PUSH_THROUGH", "[%s] stalled: %ds without progress, %ds in avoidance feel=%s %s",
+                dbg_log("PUSH_THROUGH", "[%s] stalled: %ds without progress, %ds in avoidance %s feel=%s %s",
                     npc:name() or "?", mfloor((current_time - st.restrict_start) / 1000),
                     mfloor((current_time - st.avoid_since) / 1000),
+                    stall_text(npc, st, st.restrict_anchor_pos, npc_pos, nearby[1]),
                     tostring(st.feel_on == true), safe_call(motion_text, npc) or "?")
             end
             request_push_through(npc, st, "stuck in field", false)

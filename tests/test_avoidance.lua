@@ -176,6 +176,18 @@ do
     t.eq(w:count("stalled: .* feel=true action=alife/0 move=walk target=walk"), 1, "the line says what it was doing")
     t.eq(state[10].push_through, true, "and it sprints through the field")
     t.eq(state[10].push_through_single, nil, "in field mode")
+    t.eq(w:count("stalled: .* pos=%[0.0, 0.0, 0.0%] moved=0.0 walked=0.0 nearest=%[zone_near%] dist=10.0 blocked=true"), 1,
+        "with where it is, how far it got and the nearest zone")
+
+    for i = 1, 12 do
+        npc._pos = vec((i % 2) * 3, 0, 0)
+        avoid.update_npc_restrictions(npc, 30)
+        w:advance(2000)
+    end
+    local line = w:lines("stuck in field mode")[1] or ""
+    t.ok(line:find("nearest=[zone_near]", 1, true) and line:find("blocked=false", 1, true), "a stuck sprint reports the same details")
+    t.ok((tonumber(line:match("walked=([%d.]+)")) or 0) > (tonumber(line:match("moved=([%d.]+)")) or 99),
+        "pacing shows as walking further than it moved")
 end
 
 do
