@@ -1,0 +1,101 @@
+local pairs = pairs
+local ipairs = ipairs
+local sformat = string.format
+local tinsert = table.insert
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local is_debug_enabled = zz_nda_core.is_debug_enabled
+
+local npc_state = zz_nda_state.npc_state
+
+local record_anomaly_kill = zz_nda_kill_limit.record_anomaly_kill
+local mark_anomaly_death_spot = zz_nda_markers.mark_anomaly_death_spot
+
+
+local ANOMALY_ATTRIBUTION_TIMEOUT = 5000
+
+local FACTION_NAMES = {
+    ["stalker"] = "Loner",
+    ["bandit"] = "Bandit",
+    ["dolg"] = "Duty",
+    ["freedom"] = "Freedom",
+    ["monolith"] = "Monolith",
+    ["army"] = "Military",
+    ["ecolog"] = "Ecologist",
+    ["killer"] = "Mercenary",
+    ["greh"] = "Sin",
+    ["renegade"] = "Renegade",
+    ["isg"] = "ISG",
+    ["csky"] = "Clear Sky",
+    ["zombied"] = "Zombie",
+}
+
+function get_faction_name(community)
+    if not community then return "Unknown" end
+    return FACTION_NAMES[community] or community
+end
+
+function report_anomaly_death(npc, anomaly_info)
+    local death_news = get_mcm_setting("debug_death_news", false)
+    -- Report if the dedicated death-news option OR general debug logging is on.
+    if not death_news and not is_debug_enabled() then return end
+    if not is_valid_object(npc) then return end
+
+    local victim_name = npc:name() or "unknown"
+    local faction_name = get_faction_name(anomaly_info.community)
+    local victim_rank = anomaly_info.rank or "unknown"
+    local victim_state = anomaly_info.state or "unknown"
+
+    -- Location: internal level id + rounded world coords captured at the moment of contact.
+    local loc_level = anomaly_info.level or (level and level.name()) or "unknown"
+    local loc_str = loc_level
+    local p = anomaly_info.pos
+    if p then
+        loc_str = sformat("%s [%.0f, %.0f, %.0f]", loc_level, p.x, p.y, p.z)
+    end
+
+    printf("[NDA][DEATH] %s (%s %s) killed by %s (%s) at %s while %s",
+        victim_name, victim_rank, faction_name,
+        anomaly_info.name, anomaly_info.section, loc_str, victim_state)
+
+    if death_news and db.actor then
+        local news_text = sformat("%s (%s %s) killed by %s at %s while %s",
+            victim_name, victim_rank, faction_name,
+            anomaly_info.section, loc_str, victim_state)
+        db.actor:give_game_news("NDA: Anomaly Kill", news_text, "ui_inGame2_PD_Dengi", 0, 8000, 0)
+    end
+end
+
+function check_anomaly_deaths(current_time)
+    local to_remove = {}
+
+    for npc_id, st in pairs(npc_state) do
+        local anomaly_info = st.last_anomaly
+        if anomaly_info then
+            if (current_time - anomaly_info.time) > ANOMALY_ATTRIBUTION_TIMEOUT then
+                tinsert(to_remove, npc_id)
+            else
+                local npc = level.object_by_id(npc_id)
+                if npc then
+                    local alive = safe_call(npc.alive, npc)
+                    if not alive and not anomaly_info.reported then
+                        anomaly_info.reported = true
+                        record_anomaly_kill(anomaly_info.community, anomaly_info.rank, current_time)
+                        report_anomaly_death(npc, anomaly_info)
+                        mark_anomaly_death_spot(npc, anomaly_info)
+                        tinsert(to_remove, npc_id)
+                    end
+                else
+                    tinsert(to_remove, npc_id)
+                end
+            end
+        end
+    end
+
+    for _, npc_id in ipairs(to_remove) do
+        local st = npc_state[npc_id]
+        if st then st.last_anomaly = nil end
+    end
+end

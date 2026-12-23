@@ -1,0 +1,123 @@
+local type = type
+local tostring = tostring
+local sformat = string.format
+
+local cached_debug_mode = false
+local cached_verbose_debug = false
+local cached_mod_enabled = true
+local cached_show_debug_anomalies = false
+
+local pcall_failures_seen = {}
+
+
+-- [ Safe Wrappers ]--
+
+function safe_call(func, ...)
+    local ok, result = pcall(func, ...)
+    if ok then return result end
+
+    local info = debug.getinfo(2, "Sl")
+    local where = info and (info.short_src .. ":" .. info.currentline) or "unknown"
+    local key = where .. "|" .. tostring(result)
+
+    if not pcall_failures_seen[key] then
+        pcall_failures_seen[key] = 1
+        printf("[NDA][PCALL_FAIL] %s - %s (further occurrences silenced)", where, tostring(result))
+    else
+        pcall_failures_seen[key] = pcall_failures_seen[key] + 1
+    end
+
+    return nil
+end
+
+function is_valid_object(obj)
+    if not obj then return false end
+    if type(obj.id) ~= "function" then return false end
+    local id = safe_call(obj.id, obj)
+    if not id or id == 65535 then return false end
+    return true
+end
+
+function is_valid_stalker(obj)
+    if not is_valid_object(obj) then return false end
+    if db.actor and safe_call(obj.id, obj) == db.actor:id() then return false end
+    local is_stalker = safe_call(IsStalker, obj)
+    if not is_stalker then return false end
+    local alive = safe_call(obj.alive, obj)
+    return alive == true
+end
+
+function get_position_copy(obj)
+    if not is_valid_object(obj) then return nil end
+    local pos = safe_call(obj.position, obj)
+    if not pos then return nil end
+    return vector():set(pos.x, pos.y, pos.z)
+end
+
+
+-- [ MCM Integration ]--
+
+function get_mcm_setting(key, default)
+    if zz_nda_mcm then
+        local getter = zz_nda_mcm["get_config"]
+        if getter then
+            local val = getter(key)
+            if val ~= nil then return val end
+        end
+    end
+    return default
+end
+
+function is_mod_enabled() return cached_mod_enabled end
+function is_debug_enabled() return cached_debug_mode end
+function is_verbose_debug() return cached_verbose_debug end
+function should_show_debug_anomalies() return cached_show_debug_anomalies end
+
+function update_mcm_cache()
+    cached_mod_enabled = get_mcm_setting("mod_enabled", true)
+    cached_debug_mode = get_mcm_setting("debug_mode", false)
+    cached_verbose_debug = get_mcm_setting("verbose_debug", false)
+    cached_show_debug_anomalies = get_mcm_setting("show_debug_anomalies", false)
+end
+
+
+-- [ Debug Logging ]--
+
+function dbg_log(category, format, ...)
+    if not is_debug_enabled() then return end
+    local msg = sformat(format, ...)
+    printf("[%s][NDA][%s] %s", time_global(), category, msg)
+end
+
+function dbg_verbose(category, format, ...)
+    if not is_verbose_debug() then return end
+    local msg = sformat(format, ...)
+    printf("[%s][NDA][%s] %s", time_global(), category, msg)
+end
+
+-- Always-on diagnostic logging. The engine's printf only substitutes %s, so the
+-- message is built with sformat first (which supports %d/%.1f) then passed as %s.
+function diag_log(category, format, ...)
+    printf("[%s][NDA][%s] %s", time_global(), category, sformat(format, ...))
+end
+
+
+-- [ Surge Detection ]--
+
+function surge_started()
+    local surge_active = surge_manager and surge_manager.is_loaded and 
+                        surge_manager.is_loaded() and surge_manager.is_started and
+                        surge_manager.is_started()
+    local psy_active = psi_storm_manager and psi_storm_manager.is_loaded and
+                      psi_storm_manager.is_loaded() and psi_storm_manager.is_started and
+                      psi_storm_manager.is_started()
+    return surge_active or psy_active
+end
+
+function surge_paused()
+    return surge_started() and not get_mcm_setting("active_during_surge", false)
+end
+
+function reset_pcall_failures()
+    pcall_failures_seen = {}
+end

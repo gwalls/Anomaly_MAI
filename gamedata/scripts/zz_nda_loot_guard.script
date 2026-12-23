@@ -34,28 +34,28 @@ local nda_corpse_blacklist = {}
 
 
 local function get_mcm_enabled()
-    if zz_priler_nda_mcm and zz_priler_nda_mcm.get_config then
-        local val = zz_priler_nda_mcm.get_config("block_corpse_loot_in_anomalies")
+    if zz_nda_mcm and zz_nda_mcm.get_config then
+        local val = zz_nda_mcm.get_config("block_corpse_loot_in_anomalies")
         if val ~= nil then return val end
     end
     return true
 end
 
 local function is_position_in_anomaly(pos)
-    if zz_priler_nda_main and zz_priler_nda_main.is_position_in_anomaly then
-        return zz_priler_nda_main.is_position_in_anomaly(pos, LOOT_BLOCK_RADIUS, LOOT_BLOCK_MARGIN)
+    if zz_nda_main and zz_nda_main.is_position_in_anomaly then
+        return zz_nda_main.is_position_in_anomaly(pos, LOOT_BLOCK_RADIUS, LOOT_BLOCK_MARGIN)
     end
     return false
 end
 
 local function debug_enabled()
-    return zz_priler_nda_main and zz_priler_nda_main.is_debug_enabled
-        and zz_priler_nda_main.is_debug_enabled() or false
+    return zz_nda_main and zz_nda_main.is_debug_enabled
+        and zz_nda_main.is_debug_enabled() or false
 end
 
 local function is_npc_in_push_through(id)
-    if zz_priler_nda_main and zz_priler_nda_main.is_npc_in_push_through then
-        return zz_priler_nda_main.is_npc_in_push_through(id)
+    if zz_nda_main and zz_nda_main.is_npc_in_push_through then
+        return zz_nda_main.is_npc_in_push_through(id)
     end
     return false
 end

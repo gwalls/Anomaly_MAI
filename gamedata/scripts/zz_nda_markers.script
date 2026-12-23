@@ -1,0 +1,142 @@
+local ipairs = ipairs
+local pcall = pcall
+local tostring = tostring
+local sformat = string.format
+
+local is_valid_object = zz_nda_core.is_valid_object
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local should_show_debug_anomalies = zz_nda_core.should_show_debug_anomalies
+local dbg_log = zz_nda_core.dbg_log
+
+local ensure_cache = zz_nda_cache.ensure_cache
+local get_anomalies = zz_nda_cache.get_anomalies
+local is_cache_valid = zz_nda_cache.is_cache_valid
+
+
+-- [ Debug Map Markers ]--
+
+function schedule_refresh()
+    CreateTimeEvent("nda_debug_markers", "refresh", 0.5, function()
+        if should_show_debug_anomalies() and is_cache_valid() then
+            local count = 0
+            for _, anom in ipairs(get_anomalies()) do
+                if level.map_has_object_spot(anom.id, "anomaly_disabled") ~= 0 then
+                    level.map_remove_object_spot(anom.id, "anomaly_disabled")
+                end
+                local marker_text = sformat("NDA: %s\\n%s", anom.name, anom.section)
+                level.map_add_object_spot_ser(anom.id, "anomaly_disabled", marker_text)
+                count = count + 1
+            end
+            dbg_log("DEBUG", "Refreshed %d anomaly markers on map", count)
+        end
+        return true
+    end)
+end
+
+function show_debug_anomaly_markers()
+    if not db.actor then return end
+    
+    ensure_cache()
+    
+    local count = 0
+    for _, anom in ipairs(get_anomalies()) do
+        local id = anom.id
+        if level.map_has_object_spot(id, "anomaly_disabled") ~= 0 then
+            level.map_remove_object_spot(id, "anomaly_disabled")
+        end
+        local marker_text = sformat("NDA: %s\\n%s", anom.name, anom.section)
+        level.map_add_object_spot_ser(id, "anomaly_disabled", marker_text)
+        count = count + 1
+    end
+    
+    dbg_log("DEBUG", "Showing %d anomaly markers on map", count)
+end
+
+function hide_debug_anomaly_markers()
+    local count = 0
+    
+    if is_cache_valid() and #get_anomalies() > 0 then
+        for _, anom in ipairs(get_anomalies()) do
+            if level.map_has_object_spot(anom.id, "anomaly_disabled") ~= 0 then
+                level.map_remove_object_spot(anom.id, "anomaly_disabled")
+                count = count + 1
+            end
+        end
+    else
+        -- fallback scan
+        for i = 1, 100000 do
+            if level.map_has_object_spot(i, "anomaly_disabled") ~= 0 then
+                level.map_remove_object_spot(i, "anomaly_disabled")
+                count = count + 1
+            end
+        end
+    end
+    
+    if count > 0 then
+        dbg_log("DEBUG", "Removed %d anomaly markers from map", count)
+    end
+end
+
+
+-- [ Death Map Markers ]--
+
+-- Temporary map marker for an anomaly-killed corpse. Stock "red_location" spot type
+-- (configs/ui/map_spots.xml) so no custom spot XML is needed.
+local DEATH_SPOT_TYPE         = "red_location"
+local DEATH_SPOT_DURATION_SEC = 300   -- 5 minutes
+
+function mark_anomaly_death_spot(npc, anomaly_info)
+    if not get_mcm_setting("debug_death_map_spot", false) then return end
+    if not is_valid_object(npc) then return end
+
+    local id = npc:id()
+    local hint = sformat("NDA: %s killed by %s",
+        npc:name() or "stalker", (anomaly_info and anomaly_info.section) or "anomaly")
+
+    if level.map_has_object_spot(id, DEATH_SPOT_TYPE) ~= 0 then
+        level.map_remove_object_spot(id, DEATH_SPOT_TYPE)
+    end
+    -- Serialized add for the (about-to-go-offline) corpse, with the non-ser form as fallback.
+    local ok = pcall(function()
+        level.map_add_object_spot_ser(id, DEATH_SPOT_TYPE, hint)
+    end)
+    if not ok then
+        ok = pcall(function()
+            level.map_add_object_spot(id, DEATH_SPOT_TYPE, hint)
+        end)
+    end
+    if not ok then return end
+    dbg_log("DEATH", "Map spot added for corpse %s (expires in %ds)", tostring(id), DEATH_SPOT_DURATION_SEC)
+
+    -- Auto-remove after the duration. Unique action id per corpse; Remove first so a
+    -- re-mark of the same id can't stack two timers.
+    RemoveTimeEvent("nda_death_spot", "spot_" .. id)
+    CreateTimeEvent("nda_death_spot", "spot_" .. id, DEATH_SPOT_DURATION_SEC, function()
+        if level.map_has_object_spot(id, DEATH_SPOT_TYPE) ~= 0 then
+            level.map_remove_object_spot(id, DEATH_SPOT_TYPE)
+            dbg_log("DEATH", "Map spot expired for corpse %s", tostring(id))
+        end
+        return true
+    end)
+end
+
+function cleanup_old_map_markers()
+    dbg_log("CLEANUP", "Manual cleanup requested, scanning all IDs...")
+    local count = 0
+    for i = 1, 100000 do
+        if level.map_has_object_spot(i, "anomaly_disabled") ~= 0 then
+            level.map_remove_object_spot(i, "anomaly_disabled")
+            count = count + 1
+        end
+        if level.map_has_object_spot(i, DEATH_SPOT_TYPE) ~= 0 then
+            level.map_remove_object_spot(i, DEATH_SPOT_TYPE)
+            count = count + 1
+        end
+    end
+    if count > 0 then
+        dbg_log("CLEANUP", "Cleaned up %d map markers", count)
+    else
+        dbg_log("CLEANUP", "No markers found to clean up")
+    end
+    return count
+end

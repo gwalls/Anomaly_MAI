@@ -1,0 +1,304 @@
+-- NDA (NPCs Die in Anomalies) by Priler
+-- original idea/mod by AllC0r3
+
+-- NDA tries to make this work by introducing a complex pathfinding restrictions,
+-- damage formula system, NPCs protection (armor based as well), rolls (hello DnD),
+-- and much, much more.
+--
+-- BETA WIP
+
+
+local pairs = pairs
+local ipairs = ipairs
+local type = type
+local tostring = tostring
+local pcall = pcall
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local is_valid_stalker = zz_nda_core.is_valid_stalker
+local get_position_copy = zz_nda_core.get_position_copy
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local should_show_debug_anomalies = zz_nda_core.should_show_debug_anomalies
+local update_mcm_cache = zz_nda_core.update_mcm_cache
+local surge_paused = zz_nda_core.surge_paused
+local reset_pcall_failures = zz_nda_core.reset_pcall_failures
+local dbg_log = zz_nda_core.dbg_log
+local dbg_verbose = zz_nda_core.dbg_verbose
+
+local npc_state = zz_nda_state.npc_state
+local reset_npc_state = zz_nda_state.reset
+
+local ensure_cache = zz_nda_cache.ensure_cache
+local invalidate_cache = zz_nda_cache.invalidate_cache
+local rebuild_anomaly_cache = zz_nda_cache.rebuild_anomaly_cache
+local schedule_cache_rebuild = zz_nda_cache.schedule_cache_rebuild
+local get_anomalies = zz_nda_cache.get_anomalies
+local reset_ignore_lists = zz_nda_cache.reset_ignore_lists
+
+local cleanup_old_map_markers = zz_nda_markers.cleanup_old_map_markers
+local reset_kill_logs = zz_nda_kill_limit.reset
+
+local configure_npc_anomaly_interaction = zz_nda_damage.configure_npc_anomaly_interaction
+local on_anomaly_before_activate = zz_nda_damage.on_anomaly_before_activate
+local on_npc_before_hit = zz_nda_damage.on_npc_before_hit
+local reset_protection_cache = zz_nda_damage.reset_protection_cache
+
+local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
+local reset_npc_anomaly_state = zz_nda_push.reset_npc_anomaly_state
+
+local update_npc_restrictions = zz_nda_avoidance.update_npc_restrictions
+local begin_tick = zz_nda_avoidance.begin_tick
+
+local check_anomaly_deaths = zz_nda_deaths.check_anomaly_deaths
+
+local UPDATE_INTERVAL_SEC = 2.0
+
+
+-- [ Public API ]--
+
+is_debug_enabled = zz_nda_core.is_debug_enabled
+surge_started = zz_nda_core.surge_started
+get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
+get_npc_dmg_mult = zz_nda_damage.get_npc_dmg_mult
+is_position_in_anomaly = zz_nda_cache.is_position_in_anomaly
+show_debug_anomaly_markers = zz_nda_markers.show_debug_anomaly_markers
+hide_debug_anomaly_markers = zz_nda_markers.hide_debug_anomaly_markers
+
+function invalidate_anomaly_cache()
+    invalidate_cache()
+    dbg_log("CACHE", "Cache invalidated by external call")
+end
+
+function rebuild_anomaly_cache_now()
+    invalidate_cache()
+    rebuild_anomaly_cache()
+end
+
+-- True if NPC `id` is currently committed to sprinting through an anomaly field.
+-- Used by loot_guard to suppress corpse-detection while the NPC is pushing out.
+function is_npc_in_push_through(id)
+    local st = id and npc_state[id]
+    return st ~= nil and st.push_through == true
+end
+
+
+-- [ Level Check ]--
+
+function is_ignore_level()
+    local current_level = level.name()
+    if not current_level then return true end
+    
+    if not zz_nda_location_settings then return false end
+    local ignore_levels = zz_nda_location_settings.nda_always_ignore_levels
+    if not ignore_levels then return false end
+    
+    return ignore_levels[current_level] == true
+end
+
+
+-- [ Main Update Loop ]--
+
+function nda_periodic_tick()
+    if not is_mod_enabled() then return end
+    if surge_paused() then return end
+    if not db.actor then return end
+    if is_ignore_level() then return end
+
+    local current_time = time_global()
+
+    check_anomaly_deaths(current_time)
+    ensure_cache()
+
+    -- Build the anomaly name->pos map once per tick; every NPC's memory bookkeeping reuses it.
+    local anomaly_cache = get_anomalies()
+    local cbn = {}
+    for _, c in ipairs(anomaly_cache) do cbn[c.name] = c.pos end
+    begin_tick(cbn)
+
+    -- Bubble gate (S2 inspired): when enabled, only NPCs within bubble_radius of the actor interact with
+    -- anomalies (damage on per rules); those outside have anomaly damage forced off and their
+    -- avoidance state cleared. When disabled, every online stalker is treated as inside.
+    local bubble_enabled = get_mcm_setting("bubble_enabled", true)
+    local bubble_radius = get_mcm_setting("bubble_radius", 150)
+    local restrictions_ignore_radius = get_mcm_setting("restrictions_ignore_radius", true)
+    local detection_radius = get_mcm_setting("base_detection_radius", 30)
+    local actor_pos = get_position_copy(db.actor)
+    
+    if not actor_pos then return end
+
+    local processed = 0
+
+    for id, npc in pairs(db.OnlineStalkers or {}) do
+        if type(npc) == "number" then
+            npc = level.object_by_id(npc)
+        end
+        
+        if is_valid_stalker(npc) then
+            local npc_pos = get_position_copy(npc)
+            if npc_pos then
+                local distance = npc_pos:distance_to(actor_pos)
+                local within_radius = (not bubble_enabled) or (distance <= bubble_radius)
+                
+                if within_radius then
+                    configure_npc_anomaly_interaction(npc)
+                else
+                    -- Outside the interaction bubble: hand the NPC back to engine defaults
+                    reset_npc_anomaly_state(npc)
+                end
+
+                if within_radius or restrictions_ignore_radius then
+                    update_npc_restrictions(npc, detection_radius)
+                end
+
+                processed = processed + 1
+            end
+        end
+    end
+
+    if processed > 0 then
+        dbg_verbose("UPDATE", "Processed %d NPCs (cache: %d anomalies)",
+            processed, #anomaly_cache)
+    end
+
+    local pushing = 0
+    for _, st in pairs(npc_state) do
+        if st.push_through then pushing = pushing + 1 end
+    end
+    dbg_verbose("HEARTBEAT", "tick processed=%d pushing=%d cache=%d", processed, pushing, #anomaly_cache)
+end
+
+function schedule_next_tick()
+    CreateTimeEvent("nda_periodic", "nda_tick", UPDATE_INTERVAL_SEC, function()
+        local ok, err = pcall(nda_periodic_tick)
+        if not ok then
+            printf("[NDA][TICK_FAIL] %s", tostring(err))
+        end
+        ResetTimeEvent("nda_periodic", "nda_tick", UPDATE_INTERVAL_SEC)
+        return false
+    end)
+end
+
+
+-- [ Event Callbacks ]--
+
+function on_actor_interaction(typ, obj, name)
+    if typ ~= "anomalies" then return end
+    
+    if name == "emission_end" then
+        schedule_cache_rebuild("Emission ended")
+    elseif name == "psi_storm_end" then
+        schedule_cache_rebuild("Psi-storm ended")
+    end
+end
+
+function on_game_load()
+    dbg_verbose("EVENT", "Game loaded")
+
+    safe_call(exec_console_cmd, "ai_die_in_anomaly 0")
+
+    invalidate_cache()
+    reset_npc_state()
+    reset_protection_cache()
+    reset_pcall_failures()
+
+    -- Drop the rolling kill-rate logs: they are in-memory only (time_global keeps running
+    -- across a load), so without this a freshly loaded save would inherit up to a minute of
+    -- kill stamps from whatever was playing before.
+    reset_kill_logs()
+
+    -- Bootstrap (or re-arm) the periodic tick. RemoveTimeEvent first so a stale chain from
+    -- a prior session/level doesn't double-fire alongside the new one.
+    RemoveTimeEvent("nda_periodic", "nda_tick")
+    schedule_next_tick()
+end
+
+function on_level_changed()
+    dbg_verbose("EVENT", "Level changed")
+    invalidate_cache()
+    reset_npc_state()
+    reset_pcall_failures()
+    reset_kill_logs()
+
+    -- The actor_on_first_update hook will re-arm the timer on the new level via on_game_load.
+    -- Drop the existing chain so it doesn't fire against a half-loaded level.
+    RemoveTimeEvent("nda_periodic", "nda_tick")
+end
+
+function on_npc_net_destroy(npc)
+    local id
+    if type(npc) == "number" then
+        id = npc
+    elseif is_valid_object(npc) then
+        id = npc:id()
+        clear_npc_restrictions(npc)
+    else
+        return
+    end
+    
+    npc_state[id] = nil
+end
+
+function on_npc_net_spawn(npc)
+    if not is_mod_enabled() then return end
+    if not is_valid_stalker(npc) then return end
+    if is_ignore_level() then return end
+    
+    configure_npc_anomaly_interaction(npc)
+end
+
+function on_option_change()
+    local old_show_debug = should_show_debug_anomalies()
+    local was_enabled = is_mod_enabled()
+    update_mcm_cache()
+
+    -- Mod just turned off: the tick stops managing NPCs, but the persistent engine flags
+    -- NDA already set (anomaly pathfinding/damage) stay set, leaving touched NPCs routing
+    -- around anomalies (stuck in corridors) with NDA no longer in control
+    if was_enabled and not is_mod_enabled() then
+        for _, npc in pairs(db.OnlineStalkers or {}) do
+            if type(npc) == "number" then npc = level.object_by_id(npc) end
+            if is_valid_stalker(npc) then reset_npc_anomaly_state(npc) end
+        end
+        dbg_log("INIT", "NDA disabled - reset anomaly flags on online stalkers")
+    end
+
+    -- The legacy-ignores toggle changes which anomalies are skipped; drop the memoized
+    -- ignore lists and the anomaly cache so the next rebuild reflects the new setting.
+    reset_ignore_lists()
+    invalidate_cache()
+
+    if get_mcm_setting("cleanup_map_markers", false) then
+        cleanup_old_map_markers()
+    end
+    
+    if should_show_debug_anomalies() ~= old_show_debug then
+        if should_show_debug_anomalies() then
+            show_debug_anomaly_markers()
+        else
+            hide_debug_anomaly_markers()
+        end
+    end
+end
+
+
+-- [ Init ]--
+
+function on_game_start()
+    update_mcm_cache()
+
+    RegisterScriptCallback("on_option_change", on_option_change)
+    RegisterScriptCallback("npc_on_net_destroy", on_npc_net_destroy)
+    RegisterScriptCallback("npc_on_net_spawn", on_npc_net_spawn)
+    RegisterScriptCallback("anomaly_on_before_activate", on_anomaly_before_activate)
+    RegisterScriptCallback("npc_on_before_hit", on_npc_before_hit)
+    RegisterScriptCallback("actor_on_interaction", on_actor_interaction)
+    RegisterScriptCallback("on_game_load", on_game_load)
+    RegisterScriptCallback("actor_on_first_update", on_game_load)
+    RegisterScriptCallback("on_level_changing", on_level_changed)
+    
+    -- Zone-disable handling is engine-based (is_enabled_anomaly)
+    dbg_log("INIT", "NDA v3.0 loaded - enabled=%s, debug=%s",
+        tostring(is_mod_enabled()), tostring(is_debug_enabled()))
+end

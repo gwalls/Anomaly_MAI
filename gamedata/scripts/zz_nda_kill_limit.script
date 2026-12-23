@@ -1,0 +1,83 @@
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+
+
+-- [ Anomaly-Kill Rate Limiter ]--
+-- Caps confirmed anomaly kills per rolling minute, separately per faction and per rank.
+-- An NPC is protected (anomaly damage suppressed) if EITHER its faction OR its rank has
+-- already reached its cap inside the window. Cap 0 = unlimited. Kills are recorded only on
+-- confirmed, attributed deaths (check_anomaly_deaths); the gate below reads the counts.
+local KILL_WINDOW_MS   = 60000   -- 1 minute rolling window
+local kill_log_global  = {}      -- flat array of every confirmed anomaly-death stamp (universal cap)
+local kill_log_faction = {}      -- community id keyed to an array of death time_global() stamps
+local kill_log_rank    = {}      -- rank name keyed to an array of death time_global() stamps
+
+-- Prune a flat timestamp list to the window and return (count, list_or_nil).
+-- Stamps are appended in time_global order (monotonic within a session), so list[1] is the
+-- oldest: if it is still fresh, nothing is stale and we return the same list with no alloc.
+-- Only when the head is stale do we compact into a new table (nil when nothing survives).
+function prune_count(list, now)
+    if not list or list[1] == nil then return 0, nil end
+    local cutoff = now - KILL_WINDOW_MS
+    if list[1] >= cutoff then return #list, list end
+    local kept = {}
+    for i = 1, #list do
+        if list[i] >= cutoff then kept[#kept + 1] = list[i] end
+    end
+    return #kept, (#kept > 0) and kept or nil
+end
+
+-- Count recent entries for `key` in a keyed log, writing back the pruned list.
+function count_recent_kills(log, key, now)
+    local n, kept = prune_count(log[key], now)
+    log[key] = kept
+    return n
+end
+
+function record_anomaly_kill(community, rank, now)
+    kill_log_global[#kill_log_global + 1] = now
+    if community then
+        local l = kill_log_faction[community]
+        if not l then l = {}; kill_log_faction[community] = l end
+        l[#l + 1] = now
+    end
+    -- Match the gate's fallback (should_enable_anomaly_damage uses "novice" when the live
+    -- rank lookup fails) so a kill captured with a missing/unknown rank still lands in the
+    -- same bucket the cap check reads, instead of an orphan "unknown" key nothing counts.
+    if not rank or rank == "unknown" then rank = "novice" end
+    local l = kill_log_rank[rank]
+    if not l then l = {}; kill_log_rank[rank] = l end
+    l[#l + 1] = now
+end
+
+-- (capped, which) -- true if this NPC's faction OR rank has hit its per-minute cap.
+-- Returns false when the master toggle is off or both relevant caps are 0 (unlimited).
+function kill_cap_reached(community, rank, now)
+    if not get_mcm_setting("kill_rate_limit", true) then return false end
+    -- Universal cap: total confirmed anomaly kills in the window across everyone. Hit it and
+    -- all NPCs are protected (no anomaly damage) until the rolling window frees up.
+    local gcap = get_mcm_setting("kill_cap_global", 3)
+    if gcap > 0 then
+        local n, kept = prune_count(kill_log_global, now)
+        kill_log_global = kept or {}
+        if n >= gcap then return true, "global" end
+    end
+    if community then
+        local cap = get_mcm_setting("kill_cap_faction_" .. community, 0)
+        if cap > 0 and count_recent_kills(kill_log_faction, community, now) >= cap then
+            return true, "faction"
+        end
+    end
+    if rank then
+        local cap = get_mcm_setting("kill_cap_rank_" .. rank, 0)
+        if cap > 0 and count_recent_kills(kill_log_rank, rank, now) >= cap then
+            return true, "rank"
+        end
+    end
+    return false
+end
+
+function reset()
+    kill_log_global  = {}
+    kill_log_faction = {}
+    kill_log_rank    = {}
+end

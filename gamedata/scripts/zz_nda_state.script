@@ -1,0 +1,12 @@
+-- Optional state tracking for each NPC.
+-- Created on first access and deleted during net_destroy.
+-- Fields:
+--   detection/memory: last_anomaly, known_anomalies, last_safe_time
+--   restriction routing: restrictions, own_restrictions, restrict_start, restrict_anchor_pos, avoid_since, avoid_anchor_pos, stall_tick
+--   push-through: push_through, push_through_single, push_anchor_pos, push_anchor_time, pre_push_run
+--   feel/probe: feel_on, probed, probe_until, took_damage, contacted, hit_streak_start
+npc_state = {}
+
+function reset()
+    for id in pairs(npc_state) do npc_state[id] = nil end
+end

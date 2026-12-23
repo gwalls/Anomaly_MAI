@@ -1,8 +1,0 @@
---[[
-    NDA NPC Script - Placeholder
-    
-    Death handling is now done in zz_priler_nda_main.script
-    This file kept for compatibility in case other scripts reference it
---]]
-
--- Nothing needed here - all functionality moved to main script

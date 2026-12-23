@@ -1,0 +1,313 @@
+local type = type
+local tostring = tostring
+local pcall = pcall
+local sformat = string.format
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local is_valid_stalker = zz_nda_core.is_valid_stalker
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local diag_log = zz_nda_core.diag_log
+local dbg_verbose = zz_nda_core.dbg_verbose
+
+
+-- [ NPC Checks ]--
+
+function is_ignore_npc(npc)
+    local id = npc:id()
+    local section = npc:section()
+    local profile = npc:profile_name()
+    
+    if zz_nda_npc_settings.demonized_ignore_npc[section] then
+        dbg_verbose("IGNORE", "NPC [%s] ignored by section [%s]", npc:name(), section)
+        return true
+    end
+    if zz_nda_npc_settings.demonized_ignore_npc[profile] then
+        dbg_verbose("IGNORE", "NPC [%s] ignored by profile [%s]", npc:name(), profile)
+        return true
+    end
+    if get_object_story_id(id) then
+        dbg_verbose("IGNORE", "NPC [%s] ignored by story_id [%s]", npc:name(), get_object_story_id(id))
+        return true
+    end
+    if IsTrader(npc) then
+        dbg_verbose("IGNORE", "NPC [%s] ignored - is trader", npc:name())
+        return true
+    end
+    return false
+end
+
+function is_companion_npc(npc)
+    -- if not is_valid_object(npc) then return false end
+    -- local has_info = safe_call(npc.has_info, npc, "npcx_is_companion")
+    -- return has_info == true
+    if not npc then return false end
+    return npc:has_info("npcx_is_companion")
+end
+
+function is_task_target_npc(npc)
+    if not npc then return false end
+    
+    -- Check story ID - story NPCs are quest-critical and should be protected
+    local npc_id = npc:id()
+    if get_object_story_id and get_object_story_id(npc_id) then
+        return true
+    end
+    
+    -- Check if NPC has escort infoportion
+    if npc:has_info("npcx_beh_escort_target") then
+        return true
+    end
+    
+    return false
+end
+
+function get_npc_community(npc)
+    if not is_valid_object(npc) then return nil end
+    return safe_call(npc.character_community, npc)
+end
+
+-- True when the NPC is calm (no enemy) in a movement state whose immunity toggle is on:
+-- walking under walking_immunity, standing under standing_immunity. In an immune state the
+-- NPC is treated as fully aware: it always detects/avoids anomalies and takes no anomaly
+-- damage. Running and combat still roll (panic/haste = mistakes).
+-- Standing has its own toggle so logic anchors (guard posts, campfires, animpoints) placed
+-- inside anomaly fields don't become death traps even when walkers are left mortal
+-- (thank you Arrival/DAO).
+function is_safe_immune_state(npc)
+    if not is_valid_object(npc) then return false end
+    if safe_call(npc.best_enemy, npc) then return false end           -- in combat
+    local mt = safe_call(npc.movement_type, npc)
+    if mt == move.walk  then return get_mcm_setting("walking_immunity", true) end
+    if mt == move.stand then return get_mcm_setting("standing_immunity", true) end
+    return false
+end
+
+-- NPCs on these xr_logic schemes are bound to a fixed anchor and don't pathfind.
+-- Adding path restrictions just churns clear/add every tick and keeps tripping stuck recovery.
+local STATIC_POST_SCHEMES = {
+    camper      = true,  -- xr_camper: sniper/fixed firing position
+    remark      = true,  -- xr_remark: standing guard post
+    animpoint   = true,  -- xr_animpoint: sit/lean/stand at anchor
+    smartcover  = true,  -- xr_smartcover: smart cover anchor
+    sleeper     = true,  -- xr_sleeper: sleeping
+    kamp        = true,  -- xr_kamp: campfire idle
+}
+
+function is_static_post_npc(npc)
+    if not npc then return false end
+    local st = db.storage[npc:id()]
+    if not st then return false end
+    return STATIC_POST_SCHEMES[st.active_scheme] == true
+end
+
+function should_add_restrictions(npc)
+    if not is_valid_stalker(npc) then return false end
+
+    local community = get_npc_community(npc)
+    if not community then return true end
+
+    -- MCM-driven per-community restriction opt-out (overrides hardcoded tables for these communities)
+    if community == "greh" and get_mcm_setting("greh_ignore_restrictions", true) then
+        return false
+    end
+    if community == "monolith" and get_mcm_setting("monolith_ignore_restrictions", false) then
+        return false
+    end
+    if community == "zombied" and get_mcm_setting("zombied_ignore_restrictions", true) then
+        return false
+    end
+
+    if zz_nda_npc_settings and community ~= "greh" and community ~= "monolith"
+            and community ~= "zombied" then
+        if zz_nda_npc_settings.nda_always_full_ignore_community and
+           zz_nda_npc_settings.nda_always_full_ignore_community[community] then
+            return false
+        end
+
+        if zz_nda_npc_settings.nda_no_evade_community and
+           zz_nda_npc_settings.nda_no_evade_community[community] then
+            return false
+        end
+    end
+
+    if is_ignore_npc(npc) then return false end
+    if is_companion_npc(npc) then return false end
+    if is_task_target_npc(npc) then return false end
+    if is_static_post_npc(npc) then return false end
+
+    return true
+end
+
+-- True if `npc` is its squad's scout: the lowest-id alive online member. The scout feels
+-- (throws bolts / lets the engine route it) proactively, so a squad always has one prober and
+-- shapeless fields get scouted before contact. A solo NPC is its own scout. One scout per squad
+-- caps proactive bolt-throwers without a spatial election.
+function is_squad_scout(npc)
+    local squad = safe_call(get_object_squad, npc)
+    if not squad then return true end
+    local self_id = npc:id()
+    for member in squad:squad_members() do
+        if member.id < self_id and is_valid_stalker(level.object_by_id(member.id)) then
+            return false
+        end
+    end
+    return true
+end
+
+function is_wounded(npc)
+    return IsWounded ~= nil and safe_call(IsWounded, npc) == true
+end
+
+-- True when the NPC is where it means to be: told to stand, or at the end of its path.
+function is_parked(npc)
+    return safe_call(npc.target_movement_type, npc) == move.stand
+        or safe_call(npc.path_completed, npc) == true
+end
+
+-- True while the NPC has somewhere to go and is not there yet.
+function is_travelling(npc)
+    return not safe_call(npc.best_enemy, npc) and not is_parked(npc) and not is_wounded(npc)
+end
+
+-- Capability probe for the engine npc:inside_anomaly() export (modded-exes build)
+local engine_inside_anomaly_supported = nil
+
+function npc_inside_anomaly(npc)
+    if engine_inside_anomaly_supported == nil then
+        engine_inside_anomaly_supported = (type(npc.inside_anomaly) == "function")
+        diag_log("INIT", "engine npc:inside_anomaly() %s",
+            engine_inside_anomaly_supported and "available" or "absent, using distance fallback")
+    end
+    if not engine_inside_anomaly_supported then return nil end
+    return safe_call(npc.inside_anomaly, npc) == true
+end
+
+
+-- [ Rank & Movement ]--
+
+local RANK_MCM_KEYS = {
+    ["novice"] = "rank_novice_miss_chance",
+    ["trainee"] = "rank_trainee_miss_chance",
+    ["experienced"] = "rank_experienced_miss_chance",
+    ["professional"] = "rank_professional_miss_chance",
+    ["veteran"] = "rank_veteran_miss_chance",
+    ["expert"] = "rank_expert_miss_chance",
+    ["master"] = "rank_master_miss_chance",
+    ["legend"] = "rank_legend_miss_chance"
+}
+
+local RANK_DEFAULTS = {
+    ["novice"] = 70,
+    ["trainee"] = 60,
+    ["experienced"] = 50,
+    ["professional"] = 40,
+    ["veteran"] = 30,
+    ["expert"] = 20,
+    ["master"] = 10,
+    ["legend"] = 5
+}
+
+function get_rank_miss_chance(npc)
+    if not is_valid_object(npc) then return 50 end
+    
+    local rank = nil
+    if ranks and ranks.get_obj_rank_name then
+        rank = safe_call(ranks.get_obj_rank_name, npc)
+    end
+    if not rank then rank = "novice" end
+    
+    local setting_key = RANK_MCM_KEYS[rank] or "rank_novice_miss_chance"
+    local default_val = RANK_DEFAULTS[rank] or 100
+    
+    return get_mcm_setting(setting_key, default_val)
+end
+
+function get_movement_state_multiplier(npc)
+    if not is_valid_object(npc) then return 1.0 end
+    
+    local has_enemy = false
+    local best_enemy = safe_call(npc.best_enemy, npc)
+    if best_enemy then has_enemy = true end
+    
+    if has_enemy then
+        return get_mcm_setting("combat_miss_multiplier", 1.5)
+    end
+    
+    local movement = safe_call(npc.movement_type, npc)
+    if not movement then return 1.0 end
+    
+    if movement == move.stand then
+        return get_mcm_setting("standing_miss_multiplier", 0.3)
+    elseif movement == move.walk then
+        return get_mcm_setting("walking_miss_multiplier", 0.7)
+    elseif movement == move.run then
+        return get_mcm_setting("running_miss_multiplier", 1.3)
+    end
+    
+    return 1.0
+end
+
+function get_movement_state_name(npc)
+    if not is_valid_object(npc) then return "unknown" end
+    
+    local best_enemy = safe_call(npc.best_enemy, npc)
+    if best_enemy then return "combat" end
+    
+    local movement = safe_call(npc.movement_type, npc)
+    if not movement then return "unknown" end
+    
+    if movement == move.stand then return "standing"
+    elseif movement == move.walk then return "walking"
+    elseif movement == move.run then return "running"
+    end
+    return "unknown"
+end
+
+
+-- [ Debug Text ]--
+
+function move_name(v)
+    if v == move.stand then return "stand" end
+    if v == move.walk then return "walk" end
+    if v == move.run then return "run" end
+    return "?"
+end
+
+-- Which engine planner branch is driving the NPC right now.
+function engine_action_name(npc)
+    local mgr = npc:motivation_action_manager()
+    if not mgr or not mgr:initialized() then return "none" end
+    local id = mgr:current_action_id()
+    if id == stalker_ids.action_anomaly_planner or id == stalker_ids.action_alife_planner then
+        local top = (id == stalker_ids.action_anomaly_planner) and "anomaly" or "alife"
+        local sub = cast_planner(mgr:action(id))
+        if not sub or not sub:initialized() then return top end
+        local sub_id = sub:current_action_id()
+        if sub_id == stalker_ids.get_out_of_anomaly then return "anomaly/get_out" end
+        if sub_id == stalker_ids.detect_anomaly then return "anomaly/detect" end
+        return top .. "/" .. tostring(sub_id)
+    end
+    if id == stalker_ids.action_combat_planner then return "combat" end
+    if id == stalker_ids.action_danger_planner then return "danger" end
+    if id == stalker_ids.action_gather_items then return "gather_items" end
+    if id == stalker_ids.action_death_planner then return "death" end
+    return "script/" .. tostring(id)
+end
+
+function health_text(obj)
+    local ok, hp = pcall(function() return obj.health end)
+    return ok and type(hp) == "number" and sformat("%.2f", hp) or "?"
+end
+
+function motion_text(npc)
+    local storage = db.storage[npc:id()]
+    return sformat("action=%s move=%s target=%s path_done=%s enemy=%s scheme=%s state=%s",
+        safe_call(engine_action_name, npc) or "?",
+        move_name(safe_call(npc.movement_type, npc)),
+        move_name(safe_call(npc.target_movement_type, npc)),
+        tostring(safe_call(npc.path_completed, npc) == true),
+        tostring(safe_call(npc.best_enemy, npc) ~= nil),
+        tostring(storage and storage.active_scheme or "none"),
+        tostring(storage and storage.state_mgr and storage.state_mgr.target_state or "none"))
+end

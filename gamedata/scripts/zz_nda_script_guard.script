@@ -7,16 +7,16 @@ local binding_npc = nil
 local guarded = 0
 
 local function get_setting(key, default)
-    if zz_priler_nda_mcm and zz_priler_nda_mcm.get_config then
-        local val = zz_priler_nda_mcm.get_config(key)
+    if zz_nda_mcm and zz_nda_mcm.get_config then
+        local val = zz_nda_mcm.get_config(key)
         if val ~= nil then return val end
     end
     return default
 end
 
 local function debug_enabled()
-    return zz_priler_nda_main and zz_priler_nda_main.is_debug_enabled
-        and zz_priler_nda_main.is_debug_enabled() == true
+    return zz_nda_main and zz_nda_main.is_debug_enabled
+        and zz_nda_main.is_debug_enabled() == true
 end
 
 local function should_guard(npc, scheme)

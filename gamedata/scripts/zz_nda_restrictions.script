@@ -1,0 +1,78 @@
+local sf = string.find
+local tconcat = table.concat
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local dbg_verbose = zz_nda_core.dbg_verbose
+
+local npc_state = zz_nda_state.npc_state
+
+
+-- Removes only the names NDA put on the NPC (st.own_restrictions). A zone the engine added
+-- itself (get_out_of_anomaly) is also recorded on the server object, and the engine never
+-- re-adds a zone it finds there; script remove_restrictions cannot touch that record, so
+-- removing such a zone leaves it permanently unblocked for this NPC.
+function clear_npc_restrictions(npc)
+    if not is_valid_object(npc) then return end
+    local st = npc_state[npc:id()]
+    if not st then return end
+    local own = st.own_restrictions
+    if own and #own > 0 then
+        safe_call(npc.remove_restrictions, npc, "", tconcat(own, ","))
+        dbg_verbose("RESTRICT", "Cleared restrictions for [%s]", npc:name() or "?")
+    end
+    st.own_restrictions = nil
+    st.restrictions = nil
+end
+
+-- True if `name` is one of the comma-separated names in `list`.
+function restriction_listed(list, name)
+    return list ~= "" and sf("," .. list .. ",", "," .. name .. ",", 1, true) ~= nil
+end
+
+-- Replaces NDA's own names on the NPC with `names`. A name the NPC already carries from
+-- elsewhere is left alone and not taken as NDA's own.
+function apply_npc_restrictions(npc, st, names)
+    clear_npc_restrictions(npc)
+    local current = safe_call(npc.in_restrictions, npc) or ""
+    local own = {}
+    for i = 1, #names do
+        if not restriction_listed(current, names[i]) then own[#own + 1] = names[i] end
+    end
+    if #own > 0 then safe_call(npc.add_restrictions, npc, "", tconcat(own, ",")) end
+    st.own_restrictions = own
+    st.restrictions = names
+end
+
+-- Order-independent equality for two restriction (anomaly-name) lists. Used to avoid
+-- re-issuing an unchanged restriction set: add_restrictions/remove_restrictions force the
+-- engine to rebuild the NPC's path, and doing that every tick produces a visible ~2s
+-- stutter-step. We only re-apply when the set actually changes.
+function same_restriction_set(a, b)
+    if not a or not b then return false end
+    if #a ~= #b then return false end
+    local seen = {}
+    for i = 1, #a do seen[a[i]] = true end
+    for i = 1, #b do
+        if not seen[b[i]] then return false end
+    end
+    return true
+end
+
+-- True if `detected` contains an anomaly the NPC hadn't already encountered (`known_before`,
+-- a name->true set). Only a genuinely new threat forces an urgent reroute -- a remembered
+-- anomaly re-entering the set (e.g. a dynamic zone blinking back on) does not. Distance-gated:
+-- only a new anomaly that's CLOSE forces the reroute. A far one entering the detection rim
+-- still gets its border set, but forcing a rebuild for it every tick is the ~2s move stutter.
+function has_close_new_anomaly(detected, known_before, npc_pos, max_dist, cache_by_name)
+    for i = 1, #detected do
+        local name = detected[i]
+        if not known_before[name] then
+            local c_pos = cache_by_name[name]
+            if c_pos and npc_pos:distance_to(c_pos) <= max_dist then
+                return true
+            end
+        end
+    end
+    return false
+end

@@ -1,0 +1,214 @@
+local tostring = tostring
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local is_valid_stalker = zz_nda_core.is_valid_stalker
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local dbg_log = zz_nda_core.dbg_log
+
+local npc_state = zz_nda_state.npc_state
+
+local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
+
+local is_wounded = zz_nda_npc.is_wounded
+local is_travelling = zz_nda_npc.is_travelling
+
+
+-- Minimum net distance in meters an NPC must move to register progress during avoidance.
+-- Key details:
+-- 1. Measured by straight line displacement, not total path length.
+-- 2. Prevents infinite circling by ensuring lack of real movement triggers the stuck timer.
+local STUCK_PROGRESS_DIST = 8
+
+-- Hard ceiling on continuous avoidance, as a multiple of npc_stuck_timeout. The clock restarts
+-- once the NPC gets STUCK_HARD_PROGRESS_DIST meters from where it started.
+local STUCK_HARD_MULT = 2
+local STUCK_HARD_PROGRESS_DIST = 24
+
+-- Seconds to hold FEEL off before setting squad.rush_to_target on a push_through commit.
+-- Lets an in-flight bolt-throw animation finish so its CMissile leaves the hand HudItem
+-- slot before the movement transition, avoiding the CKinematics skeleton-mutex deadlock.
+local FEEL_TO_RUSH_DELAY = 1.5
+
+
+-- [ Feel & Squad Rush ]--
+
+-- Sets the engine anomaly feel flag for the NPC.
+-- Deduped using st.feel_on to prevent spamming the engine every tick.
+-- States:
+-- 1. ON: NPC throws bolts and the engine handles routing.
+-- 2. OFF: Uses pure restriction routing.
+-- Managed exclusively here to prevent configure_npc_anomaly_interaction
+-- from overwriting an active probe during throttled updates.
+function set_npc_feel(npc, st, on)
+    if st.feel_on == on then return end
+    safe_call(npc.set_enable_anomalies_pathfinding, npc, on)
+    st.feel_on = on
+    dbg_log("FEEL", "[%s] %s", npc:name() or "?", on and "ON" or "OFF")
+end
+
+-- Set the squad rush flag. xr_reach_task forces move.walk on members each Think unless
+-- squad.rush_to_target is set, so this field (not a per-NPC set_movement_type) is what
+-- propagates run across a squad. No-op for solo NPCs, which the direct run call handles.
+function set_squad_rush(npc, on)
+    local squad = safe_call(get_object_squad, npc)
+    if squad then squad.rush_to_target = on end
+end
+
+-- Commit the NPC to running: direct run for solo NPCs, squad rush flag for squad members.
+function set_squad_running(npc)
+    safe_call(npc.set_movement_type, npc, move.run)
+    set_squad_rush(npc, true)
+    dbg_log("SQUAD_RUN", "[%s] rush_to_target=true", npc:name() or "?")
+end
+
+
+-- [ Push-Through ]--
+
+-- Mark one NPC as pushing through: drop restrictions/feel and set state. Doesn't touch the
+-- squad rush flag (set_squad_running's job). `single` = in-contact mode (exits when clear of
+-- any damage radius); field mode (stuck) exits only when no anomalies remain nearby.
+function enter_push_through(npc, st, reason, single)
+    st.pre_push_run        = (safe_call(npc.movement_type, npc) == move.run)
+    st.push_through        = true
+    st.push_through_single = single and true or nil
+    st.restrictions        = nil
+    st.restrict_start      = nil
+    st.restrict_anchor_pos = nil
+    st.avoid_since         = nil
+    st.probed              = nil
+    st.probe_until         = nil
+    st.contacted           = nil
+    st.hit_streak_start    = nil
+    set_npc_feel(npc, st, false)
+    clear_npc_restrictions(npc)
+    dbg_log("PUSH_THROUGH", "[%s] sprinting through (%s, %s)", npc:name() or "?", reason, single and "single" or "field")
+end
+
+-- Stop sprinting: drop the squad rush flag, restore walk (unless the NPC was already running
+-- before the commit), and clear the push_through state fields.
+function exit_push_through(npc, st)
+    set_squad_rush(npc, false)
+    if not st.pre_push_run then
+        safe_call(npc.set_movement_type, npc, move.walk)
+    end
+    st.push_through        = nil
+    st.push_through_single = nil
+    st.push_anchor_pos     = nil
+    st.push_anchor_time    = nil
+    st.pre_push_run        = nil
+end
+
+-- Full avoidance teardown: drop restrictions and feel, exit any push_through, and clear the
+-- routing/probe/contact state. Used when an NPC leaves all fields or the interaction bubble.
+function reset_avoidance_state(npc, st)
+    if st.restrictions then clear_npc_restrictions(npc) end
+    set_npc_feel(npc, st, false)
+    if st.push_through then exit_push_through(npc, st) end
+    st.restrict_start      = nil
+    st.restrict_anchor_pos = nil
+    st.avoid_since         = nil
+    st.probed              = nil
+    st.probe_until         = nil
+    st.took_damage         = nil
+    st.contacted           = nil
+    st.hit_streak_start    = nil
+end
+
+-- Commit only THIS NPC to push_through, then set the squad running. Individual rush: the
+-- committer drops restrictions/feel and sprints out; squadmates are NOT dragged in -- they keep
+-- their own avoidance (scout/victim feel, restriction routing) and just hurry via the squad
+-- rush flag, so they route around rather than get pulled through. Re-resolves npc/st since a
+-- deferred call may run after the NPC moved.
+function commit_push_through(self_id, reason, single)
+    local npc = level.object_by_id(self_id)
+    if not is_valid_stalker(npc) then return end
+    local st = npc_state[self_id]
+    if not st then return end
+    if is_wounded(npc) then return end
+
+    enter_push_through(npc, st, reason, single)
+    set_squad_running(npc)
+end
+
+-- Gate for a push_through commit: if the NPC is mid bolt-throw, defer by FEEL_TO_RUSH_DELAY so
+-- its render finishes before the movement transition; otherwise commit now. The actual work is
+-- in commit_push_through.
+function request_push_through(npc, st, reason, single)
+    local self_id = npc:id()
+    if st.feel_on then
+        dbg_log("PUSH_THROUGH", "[%s] commit deferred (was feeling)", npc:name() or "?")
+        CreateTimeEvent("nda_commit_delay", tostring(self_id), FEEL_TO_RUSH_DELAY, function()
+            commit_push_through(self_id, reason, single)
+            return true
+        end)
+    else
+        commit_push_through(self_id, reason, single)
+    end
+end
+
+
+-- [ Stall Detection ]--
+
+-- True once the NPC has gone npc_stuck_timeout seconds without STUCK_PROGRESS_DIST of net
+-- progress. Re-anchors on progress. anchor_key/time_key pick the state fields, so it serves
+-- both stalls.
+function stuck_since(st, anchor_key, time_key, npc_pos, now)
+    if not st[anchor_key] or not st[time_key]
+       or npc_pos:distance_to(st[anchor_key]) >= STUCK_PROGRESS_DIST then
+        st[anchor_key], st[time_key] = npc_pos, now
+        return false
+    end
+    return (now - st[time_key]) > get_mcm_setting("npc_stuck_timeout", 40) * 1000
+end
+
+-- Stall test shared by both avoidance branches.
+-- Soft trigger: no STUCK_PROGRESS_DIST of net displacement within stuck_ms (NPC pinned in place)
+-- Hard trigger: in unbroken avoidance for STUCK_HARD_MULT * stuck_ms without getting
+-- STUCK_HARD_PROGRESS_DIST away (NPC pacing a chokepoint keeps re-anchoring the soft timer, so
+-- this is the guaranteed escape; an NPC on a long detour keeps restarting this one)
+-- Both clocks only run while the NPC is travelling: time spent fighting or standing where it
+-- means to stand is pushed out of them.
+function avoidance_stalled(npc, st, npc_pos, now, stuck_ms)
+    local last_tick = st.stall_tick
+    st.stall_tick = now
+    if last_tick and not is_travelling(npc) then
+        local idle = now - last_tick
+        if st.restrict_start then st.restrict_start = st.restrict_start + idle end
+        if st.avoid_since then st.avoid_since = st.avoid_since + idle end
+    end
+
+    if not st.restrict_anchor_pos or not st.restrict_start then
+        st.restrict_anchor_pos = npc_pos
+        st.restrict_start      = now
+    elseif npc_pos:distance_to(st.restrict_anchor_pos) >= STUCK_PROGRESS_DIST then
+        st.restrict_anchor_pos = npc_pos
+        st.restrict_start      = now
+    end
+
+    if not st.avoid_since or not st.avoid_anchor_pos
+       or npc_pos:distance_to(st.avoid_anchor_pos) >= STUCK_HARD_PROGRESS_DIST then
+        st.avoid_since      = now
+        st.avoid_anchor_pos = npc_pos
+    end
+
+    if (now - st.restrict_start) > stuck_ms then return true end
+    if (now - st.avoid_since) > stuck_ms * STUCK_HARD_MULT then return true end
+    return false
+end
+
+-- Return an NPC to engine-default anomaly behavior: no feel-avoidance, no forced damage,
+-- restrictions cleared, walk restored
+function reset_npc_anomaly_state(npc)
+    if not is_valid_object(npc) then return end
+    safe_call(npc.set_enable_anomalies_damage, npc, false)
+    local st = npc_state[safe_call(npc.id, npc)]
+    if st then
+        reset_avoidance_state(npc, st)   -- shared teardown (also drops squad rush via exit_push_through)
+    else
+        -- No tracked state (wiped, or flagged earlier): set_npc_feel needs st to dedupe, so
+        -- force the engine flags off directly.
+        safe_call(npc.set_enable_anomalies_pathfinding, npc, false)
+        set_squad_rush(npc, false)
+    end
+end

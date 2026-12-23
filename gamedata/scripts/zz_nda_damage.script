@@ -1,0 +1,320 @@
+local ipairs = ipairs
+local sf = string.find
+local mmax = math.max
+
+local safe_call = zz_nda_core.safe_call
+local is_valid_object = zz_nda_core.is_valid_object
+local is_valid_stalker = zz_nda_core.is_valid_stalker
+local get_position_copy = zz_nda_core.get_position_copy
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local surge_paused = zz_nda_core.surge_paused
+local dbg_log = zz_nda_core.dbg_log
+local dbg_verbose = zz_nda_core.dbg_verbose
+
+local npc_state = zz_nda_state.npc_state
+
+local is_always_skip_anomaly = zz_nda_cache.is_always_skip_anomaly
+local kill_cap_reached = zz_nda_kill_limit.kill_cap_reached
+
+local is_ignore_npc = zz_nda_npc.is_ignore_npc
+local is_companion_npc = zz_nda_npc.is_companion_npc
+local is_task_target_npc = zz_nda_npc.is_task_target_npc
+local get_npc_community = zz_nda_npc.get_npc_community
+local is_safe_immune_state = zz_nda_npc.is_safe_immune_state
+local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
+local get_movement_state_name = zz_nda_npc.get_movement_state_name
+local health_text = zz_nda_npc.health_text
+
+
+-- [ Damage Rules ]--
+
+function should_enable_anomaly_damage(npc)
+    if not is_valid_stalker(npc) then return false, "invalid" end
+    if npc:id() == 0 then return true, "actor" end
+
+    local community = get_npc_community(npc)
+    if not community then return true, "no_community" end
+
+    -- MCM-driven per-community damage opt-out (overrides hardcoded tables for these communities)
+    if community == "greh" and get_mcm_setting("greh_ignore_damage", true) then
+        return false, "mcm_greh_no_damage"
+    end
+    if community == "monolith" and get_mcm_setting("monolith_ignore_damage", true) then
+        return false, "mcm_monolith_no_damage"
+    end
+    if community == "zombied" and get_mcm_setting("zombied_ignore_damage", false) then
+        return false, "mcm_zombied_no_damage"
+    end
+
+    if zz_nda_npc_settings and community ~= "greh" and community ~= "monolith"
+            and community ~= "zombied" then
+        if zz_nda_npc_settings.nda_always_full_ignore_community and
+           zz_nda_npc_settings.nda_always_full_ignore_community[community] then
+            return false, "full_ignore_community"
+        end
+
+        if zz_nda_npc_settings.nda_no_damage_community and
+           zz_nda_npc_settings.nda_no_damage_community[community] then
+            return false, "no_damage_community"
+        end
+    end
+
+    if is_ignore_npc(npc) then return false, "ignore_npc" end
+    if is_companion_npc(npc) then return false, "companion" end
+    if is_task_target_npc(npc) then return false, "task_target" end
+
+    -- Anomaly-kill rate limit: if this NPC's faction or rank already hit its per-minute
+    -- kill cap, protect it (suppress damage) until the rolling window frees up. Independent
+    -- of combat -- the cap exists to stop mass die-offs, which mostly happen mid-fight.
+    do
+        local rank_name = "novice"
+        if ranks and ranks.get_obj_rank_name then
+            rank_name = safe_call(ranks.get_obj_rank_name, npc) or "novice"
+        end
+        local capped, which = kill_cap_reached(community, rank_name, time_global())
+        if capped then return false, "kill_cap_" .. which end
+    end
+
+    -- Combat-only damage: NPCs only take anomaly damage while fighting (best_enemy set).
+    -- Out of combat they still detect/avoid normally but never get chipped by zones they
+    -- calmly pass near. Broader than walking_immunity (covers running out-of-combat too).
+    --
+    -- NOTE: when this is ON (default) it fully subsumes walking_immunity, standing_immunity,
+    -- safe_grace_period, and the standing/walking/running and rank miss multipliers below:
+    -- every out-of-combat NPC returns here, and in-combat NPCs skip those blocks (they all
+    -- require no enemy). Those finer-grained features only take effect when this is OFF.
+    if get_mcm_setting("combat_only_damage", true) and not safe_call(npc.best_enemy, npc) then
+        return false, "not_in_combat"
+    end
+
+    -- Calm-state immunity + grace period (pairs with guaranteed avoidance below).
+    -- An NPC in an immune movement state (walking or standing, each under its own toggle,
+    -- no enemy) takes no anomaly damage and we stamp its last-safe time. When it transitions
+    -- to running, the grace window keeps it protected for `safe_grace_period` more seconds
+    -- so a bolting NPC isn't instantly chipped. Combat is always excluded: best_enemy set
+    -- means no immunity, no grace.
+    if not safe_call(npc.best_enemy, npc) then
+        local id = npc:id()
+        local st = npc_state[id]
+        if is_safe_immune_state(npc) then
+            if not st then st = {}; npc_state[id] = st end
+            st.last_safe_time = time_global()
+            return false, "safe_immune"
+        end
+        -- Running/other out-of-combat: still protected during the grace window.
+        local grace_ms = get_mcm_setting("safe_grace_period", 10) * 1000
+        if grace_ms > 0 and st and st.last_safe_time
+                and (time_global() - st.last_safe_time) <= grace_ms then
+            return false, "safe_grace"
+        end
+    end
+
+    if get_mcm_setting("immune_zero_miss_chance", true) then
+        local base_miss = get_rank_miss_chance(npc)
+        if base_miss <= 0 then
+            return false, "immune_zero_miss"
+        end
+    end
+    
+    return true, "normal"
+end
+
+
+-- [ NPC Anomaly Config ]--
+
+function configure_npc_anomaly_interaction(npc)
+    if not is_valid_stalker(npc) then return end
+    
+    local should_damage, reason = should_enable_anomaly_damage(npc)
+    safe_call(npc.set_enable_anomalies_damage, npc, should_damage)
+    -- Anomaly-feel (pathfinding) flag is owned by update_npc_restrictions / set_npc_feel.
+
+    dbg_verbose("CONFIG", "NPC [%s] damage=%s (%s)",
+        npc:name() or "?", tostring(should_damage), reason)
+end
+
+
+-- [ Anomaly Before Activate ]--
+
+function on_anomaly_before_activate(zone, obj, flags)
+    if not is_mod_enabled() then return end
+    if not obj then return end
+    
+    local obj_id = safe_call(obj.id, obj)
+    if not obj_id or obj_id == 0 then return end
+    
+    local is_stalker = safe_call(IsStalker, obj)
+    if not is_stalker then return end
+    
+    if get_mcm_setting("block_anomalies_on_corpses", true) then
+        local alive = safe_call(obj.alive, obj)
+        if not alive then
+            flags.ret_value = false
+            return
+        end
+    else
+        local alive = safe_call(obj.alive, obj)
+        if not alive then return end
+    end
+    
+    if surge_paused() then return end
+    
+    local should_damage, reason = should_enable_anomaly_damage(obj)
+    
+    if not should_damage then
+        flags.ret_value = false
+        dbg_verbose("BLOCK", "Blocked [%s] from [%s] (%s)", 
+            zone:name() or "?", obj:name() or "?", reason)
+        return
+    end
+    
+    local zone_name = safe_call(zone.name, zone) or "unknown"
+    local zone_section = safe_call(zone.section, zone) or "unknown"
+    local rank = "unknown"
+    if ranks and ranks.get_obj_rank_name then
+        rank = safe_call(ranks.get_obj_rank_name, obj) or "unknown"
+    end
+    local state = get_movement_state_name(obj)
+    local community = get_npc_community(obj) or "unknown"
+    
+    local ignored = is_always_skip_anomaly(zone_name)
+
+    dbg_log("DAMAGE", "[%s] (%s %s) walked into [%s] hp=%s%s",
+        obj:name() or "?", rank, state, zone_name, health_text(obj),
+        ignored and " (ignored type, no avoidance)" or "")
+
+    local st = npc_state[obj_id]
+    if not st then st = {}; npc_state[obj_id] = st end
+    if ignored then
+        if st.took_damage then return end
+    else
+        st.took_damage = true
+    end
+    st.last_anomaly = {
+        name = zone_name,
+        section = zone_section,
+        time = time_global(),
+        state = state,
+        rank = rank,
+        community = community,
+        level = level.name(),          -- internal level id where contact happened
+        pos = get_position_copy(obj)   -- victim position at moment of contact
+    }
+end
+
+
+-- [ NPC Before Hit (Armor) ]--
+
+local ANOMALY_PROTECTION_PATTERNS = {
+    { pattern = "electra",      protection = "shock_protection" },
+    { pattern = "electric",     protection = "shock_protection" },
+    { pattern = "tesla",        protection = "shock_protection" },
+    { pattern = "static",       protection = "shock_protection" },
+    { pattern = "burner",       protection = "burn_protection" },
+    { pattern = "thermal",      protection = "burn_protection" },
+    { pattern = "fire",         protection = "burn_protection" },
+    { pattern = "inferno",      protection = "burn_protection" },
+    { pattern = "zharka",       protection = "burn_protection" },
+    { pattern = "acidic",       protection = "chemical_burn_protection" },
+    { pattern = "chemical",     protection = "chemical_burn_protection" },
+    { pattern = "gas",          protection = "chemical_burn_protection" },
+    { pattern = "fruit_punch",  protection = "chemical_burn_protection" },
+    { pattern = "gravitational", protection = "strike_protection" },
+    { pattern = "springboard",   protection = "strike_protection" },
+    { pattern = "vortex",        protection = "strike_protection" },
+    { pattern = "whirligig",     protection = "strike_protection" },
+    { pattern = "galantine",     protection = "strike_protection" },
+    { pattern = "tramplin",      protection = "strike_protection" },
+    { pattern = "radioactive",  protection = "radiation_protection" },
+    { pattern = "radiation",    protection = "radiation_protection" },
+    { pattern = "psy",          protection = "telepatic_protection" },
+    { pattern = "brain",        protection = "telepatic_protection" },
+    { pattern = "telepatic",    protection = "telepatic_protection" },
+}
+
+local anomaly_protection_cache = {}
+
+function get_anomaly_protection_type(anomaly_section)
+    if not anomaly_section then return nil end
+    
+    local cached = anomaly_protection_cache[anomaly_section]
+    if cached ~= nil then
+        return cached ~= false and cached or nil
+    end
+    
+    local section_lower = anomaly_section:lower()
+    for _, mapping in ipairs(ANOMALY_PROTECTION_PATTERNS) do
+        if sf(section_lower, mapping.pattern) then
+            anomaly_protection_cache[anomaly_section] = mapping.protection
+            return mapping.protection
+        end
+    end
+    
+    anomaly_protection_cache[anomaly_section] = false
+    return nil
+end
+
+function get_npc_outfit_protection(npc, protection_type)
+    if not is_valid_object(npc) or not protection_type then return 0 end
+    
+    local outfit = safe_call(npc.item_in_slot, npc, 7)
+    if not outfit then return 0 end
+    
+    local outfit_section = safe_call(outfit.section, outfit)
+    if not outfit_section then return 0 end
+    
+    local protection = SYS_GetParam(2, outfit_section, protection_type, 0)
+    return protection or 0
+end
+
+function get_npc_dmg_mult(npc, anomaly)
+    if not is_valid_object(npc) then return 1.0 end
+    if not get_mcm_setting("enable_armor_damage_mult", true) then return 1.0 end
+    if not anomaly then return 1.0 end
+    
+    local anomaly_section = safe_call(anomaly.section, anomaly)
+    if not anomaly_section then return 1.0 end
+    
+    local protection_type = get_anomaly_protection_type(anomaly_section)
+    if not protection_type then return 1.0 end
+    
+    local protection = get_npc_outfit_protection(npc, protection_type)
+    local damage_mult = mmax(0, 1.0 - protection)
+    
+    dbg_verbose("ARMOR", "[%s] -> %s -> prot %.2f -> mult %.2f",
+        anomaly_section, protection_type, protection, damage_mult)
+    
+    return damage_mult
+end
+
+function on_npc_before_hit(npc, shit, bone_id, flags)
+    if not is_mod_enabled() then return end
+    if not npc or not shit then return end
+    
+    local alive = safe_call(npc.alive, npc)
+    if not alive then return end
+    
+    local is_stalker = safe_call(IsStalker, npc)
+    if not is_stalker then return end
+    
+    local who = shit.draftsman
+    if not who then return end
+    
+    local is_anomaly = false
+    if who.is_anomaly then
+        is_anomaly = safe_call(who.is_anomaly, who)
+    end
+    if not is_anomaly then return end
+    
+    if get_mcm_setting("enable_armor_damage_mult", true) then
+        local mult = get_npc_dmg_mult(npc, who)
+        if mult < 1.0 then
+            shit.power = shit.power * mult
+        end
+    end
+end
+
+function reset_protection_cache()
+    anomaly_protection_cache = {}
+end

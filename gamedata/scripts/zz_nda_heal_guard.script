@@ -41,8 +41,8 @@ local function safe_call(func, ...)
 end
 
 local function debug_enabled()
-    return zz_priler_nda_main and zz_priler_nda_main.is_debug_enabled
-        and zz_priler_nda_main.is_debug_enabled() or false
+    return zz_nda_main and zz_nda_main.is_debug_enabled
+        and zz_nda_main.is_debug_enabled() or false
 end
 
 local function log(format, ...)
@@ -51,12 +51,12 @@ end
 
 local function npc_in_anomaly(npc)
     if not npc then return false end
-    if not zz_priler_nda_main or not zz_priler_nda_main.is_position_in_anomaly then
+    if not zz_nda_main or not zz_nda_main.is_position_in_anomaly then
         return false
     end
     local pos = safe_call(npc.position, npc)
     if not pos then return false end
-    return zz_priler_nda_main.is_position_in_anomaly(pos, HEAL_BLOCK_RADIUS, HEAL_BLOCK_MARGIN)
+    return zz_nda_main.is_position_in_anomaly(pos, HEAL_BLOCK_RADIUS, HEAL_BLOCK_MARGIN)
 end
 
 

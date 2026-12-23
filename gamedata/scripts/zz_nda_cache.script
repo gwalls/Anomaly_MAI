@@ -1,0 +1,343 @@
+local pairs = pairs
+local ipairs = ipairs
+local type = type
+local tostring = tostring
+local sf = string.find
+local tinsert = table.insert
+
+local safe_call = zz_nda_core.safe_call
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local should_show_debug_anomalies = zz_nda_core.should_show_debug_anomalies
+local dbg_log = zz_nda_core.dbg_log
+local dbg_verbose = zz_nda_core.dbg_verbose
+local diag_log = zz_nda_core.diag_log
+
+local anomaly_cache = {}
+local cache_valid = false
+local cache_level = nil
+
+local cache_built_at = 0   -- time_global() of last rebuild; drives the staleness refresh
+local ZONE_PROBE_RANGE = 30
+
+
+-- [ Anomaly Zone State ]--
+
+-- Engine truth for whether a zone is currently switched on. Arrival (drx_da) and
+-- the base Dynamic Anomalies feature both turn zones off through the same engine
+-- path (disable_anomaly then ZoneDisable), so this one getter covers both with no
+-- mod-specific code
+local engine_zone_state_supported = nil
+
+function is_anomaly_zone_enabled(anom_obj)
+    local enabled = safe_call(anom_obj.is_enabled_anomaly, anom_obj)
+    if engine_zone_state_supported == nil then
+        engine_zone_state_supported = (enabled ~= nil)
+        dbg_log("INIT", "engine zone-state getter is_enabled_anomaly: %s",
+            engine_zone_state_supported and "supported" or "unsupported, assuming all zones active")
+    end
+    if enabled == nil then return true end
+    return enabled
+end
+
+-- OK SO.
+-- Base game anomaly fields can spawn with restrictor_type = 2 (eDefaultRestrictorTypeIn).
+-- The engine registers every such zone into its GLOBAL m_default_in_restrictions list, so
+-- EVERY stalker auto-avoids it via the space_restriction_manager
+-- kind of a WALL that stalkers should avoid (for whatever reason)
+-- it ignores ai_die_in_anomaly (0) + NDA's push-through cannot clear (push-through only drops NDA's own add_restrictions + feel flag)
+--
+-- The cordon railway tunnel is lined floor-to-floor with such witches_galantine zones, so
+-- NPCs park at the mouth and never cross.
+-- To "fix" this, we force em to type 0 (eDefaultRestrictorTypeNone) so NDA
+-- alone governs avoidance/damage: the zone stays registered (NDA can restrict it by name,
+-- the engine feel path still sees it) but sits in no global list.
+-- Type 3 (eRestrictorTypeNone) is NOT "no wall": it unregisters the zone. The engine then
+-- voids every new add_restrictions list that names it and blocks the whole area of any
+-- list already using it. So a zone found at type 3 is moved to 0 before NDA may name it.
+-- force_set_restrictor_type UNREGISTERS the old type first (script_game_object3.cpp:2051);
+-- plain set_restrictor_type does not, so it cannot remove an existing default
+-- registration. Player anomaly damage is unaffected (separate feel/Affect path)
+local NAMED_RESTR         = 0  -- eDefaultRestrictorTypeNone (registered, no auto-avoid)
+local DEFAULT_AVOID_RESTR = 2  -- eDefaultRestrictorTypeIn (global auto-avoid)
+local UNREGISTERED_RESTR  = 3  -- eRestrictorTypeNone (unregistered, cannot be named)
+function retype_anomaly(anom_obj, from_type)
+    if type(anom_obj.get_restrictor_type) ~= "function"
+       or type(anom_obj.force_set_restrictor_type) ~= "function" then
+        return false
+    end
+    if safe_call(anom_obj.get_restrictor_type, anom_obj) ~= from_type then return false end
+    safe_call(anom_obj.force_set_restrictor_type, anom_obj, NAMED_RESTR)
+    dbg_log("RESTR", "restrictor type %s->0 on %s", tostring(from_type),
+        tostring(safe_call(anom_obj.name, anom_obj)))
+    return true
+end
+
+-- The modded exes ship a script that sets a zone to type 2 while a mutant is near it and
+-- to type 3 when the last one leaves. Both fight the above, so it is switched off while
+-- NDA clears avoid-walls. Unregistering is a table write, safe to repeat every rebuild.
+local engine_toggle_stopped = false
+function stop_engine_type_toggle()
+    local fixes = aaaa_script_fixes_mp
+    local toggle = fixes and fixes.anomaly_restrictor_update
+    if type(toggle) ~= "function" then return end
+    UnregisterScriptCallback("actor_on_update", toggle)
+    if not engine_toggle_stopped then
+        engine_toggle_stopped = true
+        diag_log("RESTR", "engine mutant restrictor toggle switched off")
+    end
+end
+
+
+-- [ Ignore Lists ]--
+
+local ignored_anomalies_hash = nil
+local ignored_anomalies_patterns = nil
+
+-- Sort a flat ignore list into exact-name hash entries (those ending in _<digits>) and
+-- substring patterns (everything else, matched with sf in is_always_skip_anomaly).
+function ingest_ignore_list(t)
+    if not t then return end
+    for i = 1, #t do
+        local entry = t[i]
+        if entry:match("_%d+$") then
+            ignored_anomalies_hash[entry] = true
+        else
+            tinsert(ignored_anomalies_patterns, entry)
+        end
+    end
+end
+
+function init_ignored_anomalies()
+    if ignored_anomalies_hash then return end
+
+    ignored_anomalies_hash = {}
+    ignored_anomalies_patterns = {}
+
+    if not zz_nda_anomalies_settings then return end
+
+    ingest_ignore_list(zz_nda_anomalies_settings.nda_always_ignore_anom)
+
+    -- Per-location hardcoded fields are optional: with the toggle off, NDA manages them
+    -- (avoid / suppress damage / loot guard sees corpses there) instead of skipping them.
+    if get_mcm_setting("legacy_anomaly_ignores", true) then
+        ingest_ignore_list(zz_nda_anomalies_settings.nda_legacy_ignore_anom)
+    end
+end
+
+function is_always_skip_anomaly(anom_name)
+    if not anom_name then return true end
+    init_ignored_anomalies()
+    
+    if ignored_anomalies_hash[anom_name] then return true end
+    
+    for i = 1, #ignored_anomalies_patterns do
+        if sf(anom_name, ignored_anomalies_patterns[i]) then return true end
+    end
+    
+    return false
+end
+
+function reset_ignore_lists()
+    ignored_anomalies_hash = nil
+    ignored_anomalies_patterns = nil
+end
+
+-- [ Anomaly Cache ]--
+
+function rebuild_anomaly_cache()
+    for i = #anomaly_cache, 1, -1 do anomaly_cache[i] = nil end
+    
+    local lvl_name = level.name()
+    if not lvl_name then
+        cache_valid = true
+        return
+    end
+    cache_level = lvl_name
+    
+    local fields = bind_anomaly_field and bind_anomaly_field.fields_by_names
+    if not fields then 
+        dbg_verbose("CACHE", "No anomaly fields found")
+        cache_valid = true
+        return 
+    end
+    
+    local count = 0
+    local skipped = 0
+    local skip_reasons = { always_skip = 0, zone_disabled = 0, no_pos = 0, no_name = 0 }
+    local clear_avoid = get_mcm_setting("clear_avoid_restrictors", true)
+    local walls_cleared, registered = 0, 0
+    if clear_avoid then stop_engine_type_toggle() end
+
+    for _, v in pairs(fields) do
+        local anom_obj = v and v.object
+        if anom_obj then
+            -- Declaw the engine global-avoid wall on EVERY online field (even ones NDA
+            -- later skips), so NDA's own avoidance/push-through is the sole authority
+            if clear_avoid and retype_anomaly(anom_obj, DEFAULT_AVOID_RESTR) then
+                walls_cleared = walls_cleared + 1
+            end
+            local anom_id = safe_call(anom_obj.id, anom_obj)
+            if anom_id and anom_id ~= 65535 then
+                local se_obj = alife_object(anom_id)
+
+                if se_obj then
+                    local anom_name = safe_call(se_obj.name, se_obj)
+                    local skip_reason = nil
+
+                    if not anom_name then
+                        skip_reason = "no_name"
+                    elseif is_always_skip_anomaly(anom_name) then
+                        skip_reason = "always_skip"
+                    else
+                        local is_active = is_anomaly_zone_enabled(anom_obj)
+                        if not is_active then skip_reason = "zone_disabled" end
+
+                        if is_active then
+                            local pos = safe_call(anom_obj.position, anom_obj)
+                            if pos and pos.x and pos.y and pos.z then
+                                local section = safe_call(se_obj.section_name, se_obj) or "unknown"
+                                if retype_anomaly(anom_obj, UNREGISTERED_RESTR) then
+                                    registered = registered + 1
+                                end
+                                tinsert(anomaly_cache, {
+                                    id = anom_id,
+                                    name = anom_name,
+                                    pos = vector():set(pos.x, pos.y, pos.z),
+                                    section = section
+                                })
+                                count = count + 1
+                            else
+                                skip_reason = "no_pos"
+                            end
+                        end
+                    end
+
+                    if skip_reason then
+                        skipped = skipped + 1
+                        skip_reasons[skip_reason] = (skip_reasons[skip_reason] or 0) + 1
+                    end
+                end
+            end
+        end
+    end
+
+    cache_valid = true
+    cache_built_at = time_global()
+    if walls_cleared > 0 or registered > 0 then
+        diag_log("RESTR", "set restrictor type 0 on %d zones (%d were type 2, %d were type 3)",
+            walls_cleared + registered, walls_cleared, registered)
+    end
+    dbg_log("CACHE", "Rebuilt: %d anomalies on %s (skipped %d: zone_disabled=%d always=%d nopos=%d noname=%d)",
+        count, lvl_name, skipped,
+        skip_reasons.zone_disabled,
+        skip_reasons.always_skip, skip_reasons.no_pos, skip_reasons.no_name)
+end
+
+function invalidate_cache()
+    cache_valid = false
+end
+
+function ensure_cache()
+    local current_level = level.name()
+    -- Anomalies have no enable/disable callback, so a cache built when a zone was on
+    -- would treat it as active forever. Dynamic anomalies (Arrival, base shuffle) toggle
+    -- on their own timers; refresh on a short interval so a temp-disabled zone drops out
+    -- and NPCs can cross while it is off. 0 disables the timed refresh
+    local refresh_ms = get_mcm_setting("anomaly_state_refresh", 2) * 1000
+    local stale = refresh_ms > 0 and (time_global() - cache_built_at) >= refresh_ms
+    if not cache_valid or cache_level ~= current_level or stale then
+        rebuild_anomaly_cache()
+        
+        if should_show_debug_anomalies() then
+            zz_nda_markers.schedule_refresh()
+        end
+    end
+end
+
+function schedule_cache_rebuild(reason)
+    local delay = get_mcm_setting("cache_rebuild_delay", 2.5)
+    dbg_verbose("EVENT", "%s, scheduling rebuild in %.1fs", reason, delay)
+    
+    RemoveTimeEvent("nda_cache_rebuild", "nda_cache_rebuild")
+    
+    if delay <= 0 then
+        invalidate_cache()
+        return
+    end
+    
+    CreateTimeEvent("nda_cache_rebuild", "nda_cache_rebuild", delay, function()
+        invalidate_cache()
+        return true
+    end)
+end
+
+function get_anomalies()
+    return anomaly_cache
+end
+
+function is_cache_valid()
+    return cache_valid
+end
+
+-- [ Distance Checks ]--
+
+function get_nearby_anomalies(npc_pos, radius)
+    if not npc_pos then return {} end
+    local found = {}
+
+    for _, anom in ipairs(anomaly_cache) do
+        if anom.pos then
+            local dist = npc_pos:distance_to(anom.pos)
+            if dist <= radius then
+                tinsert(found, { anom = anom, dist = dist })
+            end
+        end
+    end
+
+    -- Closest first, so the MAX_RESTRICTIONS_PER_NPC cap spends its budget on the nearest
+    -- (most imminent) threats instead of whatever happened to come first in cache order.
+    table.sort(found, function(a, b) return a.dist < b.dist end)
+
+    local result = {}
+    for i = 1, #found do result[i] = found[i].anom end
+    return result
+end
+
+local zone_shape_reported = false
+function zone_contains(anom, pos, margin, fallback_dist)
+    if not (anom and anom.pos and pos) then return false, false end
+    local obj = anom.id and level.object_by_id(anom.id)
+    if obj and type(obj.inside) == "function" and safe_call(obj.section, obj) == anom.section then
+        local ok, res = pcall(obj.inside, obj, pos, margin)
+        if ok and type(res) == "boolean" then
+            if not zone_shape_reported then
+                zone_shape_reported = true
+                dbg_log("INIT", "engine zone shape test inside(): available")
+            end
+            return res, true
+        end
+    end
+    return pos:distance_to(anom.pos) < fallback_dist, false
+end
+
+-- True if `pos` is within `radius` meters of any cached anomaly center. With `margin`, true
+-- if `pos` is within `margin` meters of any cached anomaly's shape instead, and `radius` is
+-- only the fallback for a zone whose shape cannot be tested.
+function is_position_in_anomaly(pos, radius, margin)
+    if not pos then return false end
+    radius = radius or 5
+    ensure_cache()
+    for _, anom in ipairs(anomaly_cache) do
+        if anom.pos then
+            local dist = pos:distance_to(anom.pos)
+            if margin then
+                if dist <= ZONE_PROBE_RANGE and zone_contains(anom, pos, margin, radius) then
+                    return true
+                end
+            elseif dist <= radius then
+                return true
+            end
+        end
+    end
+    return false
+end
