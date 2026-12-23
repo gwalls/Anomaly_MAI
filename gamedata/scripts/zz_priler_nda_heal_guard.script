@@ -25,9 +25,11 @@
 --     movement_enabled(false) lock from ever firing.
 
 
--- Margin (meters) for "in damage radius" -- matches MIN_RESTRICT_DISTANCE in the main
--- script so the guard fires the same range push_through does.
+-- "In damage radius": within HEAL_BLOCK_MARGIN meters of a zone's shape, matching
+-- ZONE_INSIDE_MARGIN in the main script. HEAL_BLOCK_RADIUS (meters from the zone center) is
+-- the fallback when the shape cannot be tested.
 local HEAL_BLOCK_RADIUS = 4
+local HEAL_BLOCK_MARGIN = 1.0
 
 local installed = false
 
@@ -54,7 +56,7 @@ local function npc_in_anomaly(npc)
     end
     local pos = safe_call(npc.position, npc)
     if not pos then return false end
-    return zz_priler_nda_main.is_position_in_anomaly(pos, HEAL_BLOCK_RADIUS)
+    return zz_priler_nda_main.is_position_in_anomaly(pos, HEAL_BLOCK_RADIUS, HEAL_BLOCK_MARGIN)
 end
 
 

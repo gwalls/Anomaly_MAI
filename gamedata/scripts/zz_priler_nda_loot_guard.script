@@ -13,9 +13,11 @@
 -- we mark the corpse non-lootable for all NPCs and clear the commit.
 
 
--- Corpses with a loot target this close to any anomaly center are hidden
--- from NPC loot AI. 5m covers the lethal radius of most anomaly types.
+-- Corpses with a loot target within LOOT_BLOCK_MARGIN meters of any anomaly's shape are
+-- hidden from NPC loot AI. LOOT_BLOCK_RADIUS (meters from the anomaly center) is the
+-- fallback when the shape cannot be tested.
 local LOOT_BLOCK_RADIUS = 5
+local LOOT_BLOCK_MARGIN = 1.5
 
 local installed = false
 
@@ -41,7 +43,7 @@ end
 
 local function is_position_in_anomaly(pos)
     if zz_priler_nda_main and zz_priler_nda_main.is_position_in_anomaly then
-        return zz_priler_nda_main.is_position_in_anomaly(pos, LOOT_BLOCK_RADIUS)
+        return zz_priler_nda_main.is_position_in_anomaly(pos, LOOT_BLOCK_RADIUS, LOOT_BLOCK_MARGIN)
     end
     return false
 end
