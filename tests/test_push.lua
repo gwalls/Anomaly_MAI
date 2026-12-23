@@ -1,0 +1,142 @@
+local dir = debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]*$") or "."
+package.path = dir .. "/?.lua;" .. package.path
+local H = require("harness")
+local t = H.suite("push")
+local vec, MOVE = H.vec, H.move
+
+local function setup()
+    local w = H.new({ settings = { debug_mode = true } })
+    w:mod("core").update_mcm_cache()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0) })
+    local mate = w:npc({ id = 11, name = "mate" })
+    local squad = w:squad("s", { npc, mate })
+    local st = {}
+    w:mod("state").npc_state[10] = st
+    return w, w:mod("push"), npc, st, squad
+end
+
+do
+    local w, push, npc, st = setup()
+    push.set_npc_feel(npc, st, true)
+    push.set_npc_feel(npc, st, true)
+    t.eq(w:count("set_enable_anomalies_pathfinding%(true%)"), 1, "feel is only sent to the engine on change")
+    t.eq(st.feel_on, true, "feel state is remembered")
+    push.set_npc_feel(npc, st, false)
+    t.eq(npc._feel, false, "feel can be switched off")
+end
+
+do
+    local w, push, npc, st, squad = setup()
+    st.restrictions = { "zone_a" }
+    st.own_restrictions = { "zone_a" }
+    npc._restr = { "zone_a" }
+    st.contacted = true
+    push.set_npc_feel(npc, st, true)
+
+    push.enter_push_through(npc, st, "test", true)
+    t.ok(st.push_through == true and st.push_through_single == true, "single mode is recorded")
+    t.eq(npc:in_restrictions(), "", "restrictions are dropped")
+    t.eq(npc._feel, false, "feel is dropped")
+    t.eq(st.contacted, nil, "contact state is cleared")
+    t.eq(st.pre_push_run, false, "remembers the NPC was walking")
+
+    push.set_squad_running(npc)
+    t.eq(npc._move, MOVE.run, "the NPC is set running")
+    t.eq(squad.rush_to_target, true, "the squad is set to rush")
+
+    push.exit_push_through(npc, st)
+    t.eq(st.push_through, nil, "push-through ends")
+    t.eq(squad.rush_to_target, false, "the squad stops rushing")
+    t.eq(npc._move, MOVE.walk, "an NPC that was walking walks again")
+
+    npc._move = MOVE.run
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(st.push_through_single, nil, "field mode is recorded")
+    push.exit_push_through(npc, st)
+    t.eq(npc._move, MOVE.run, "an NPC that was already running keeps running")
+end
+
+do
+    local w, push, npc, st = setup()
+    push.request_push_through(npc, st, "test", true)
+    t.eq(st.push_through, true, "commits at once when not feeling")
+
+    local w2, push2, npc2, st2 = setup()
+    push2.set_npc_feel(npc2, st2, true)
+    push2.request_push_through(npc2, st2, "test", true)
+    t.eq(st2.push_through, nil, "waits when the NPC was feeling")
+    t.eq(w2:count("commit deferred"), 1, "and says so")
+    w2:advance(1600)
+    t.eq(st2.push_through, true, "commits after the delay")
+
+    local w3, push3, npc3, st3 = setup()
+    npc3._wounded = true
+    push3.request_push_through(npc3, st3, "test", true)
+    t.eq(st3.push_through, nil, "a wounded NPC is never committed")
+
+    local w4, push4, npc4, st4 = setup()
+    push4.set_npc_feel(npc4, st4, true)
+    push4.request_push_through(npc4, st4, "test", true)
+    npc4._alive = false
+    w4:advance(1600)
+    t.eq(st4.push_through, nil, "an NPC that died during the delay is not committed")
+end
+
+do
+    local w, push, npc, st = setup()
+    local pos = vec(0, 0, 0)
+    t.eq(push.stuck_since(st, "a", "t", pos, 0), false, "the first call anchors")
+    t.eq(push.stuck_since(st, "a", "t", pos, 39000), false, "not stuck before the timeout")
+    t.eq(push.stuck_since(st, "a", "t", pos, 41000), true, "stuck after the timeout")
+    t.eq(push.stuck_since(st, "a", "t", vec(9, 0, 0), 42000), false, "progress re-anchors")
+    t.eq(st.t, 42000, "with the new time")
+end
+
+do
+    local w, push, npc, st = setup()
+    local pos = vec(0, 0, 0)
+    local stalled = false
+    for now = 0, 40000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
+    t.eq(stalled, false, "not stalled at exactly the timeout")
+    t.eq(push.avoidance_stalled(npc, st, pos, 42000, 40000), true, "stalled past the timeout with no progress")
+
+    st = {}
+    npc._target_move = MOVE.stand
+    for now = 0, 60000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
+    t.eq(stalled, false, "a parked NPC never stalls")
+    npc._target_move = nil
+    for now = 62000, 100000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
+    t.eq(stalled, false, "time spent parked does not count")
+    t.eq(push.avoidance_stalled(npc, st, pos, 104000, 40000), true, "the clock runs again once travelling")
+
+    st = {}
+    local x = 0
+    for now = 0, 78000, 2000 do
+        x = (x == 0) and 9 or 0
+        stalled = push.avoidance_stalled(npc, st, vec(x, 0, 0), now, 40000)
+    end
+    t.eq(stalled, false, "pacing resets the soft clock")
+    t.eq(push.avoidance_stalled(npc, st, vec(0, 0, 0), 82000, 40000), true, "the hard ceiling still catches pacing")
+end
+
+do
+    local w, push, npc, st, squad = setup()
+    st.restrictions = { "zone_a" }
+    st.own_restrictions = { "zone_a" }
+    npc._restr = { "zone_a" }
+    st.took_damage = true
+    st.contacted = true
+    push.set_npc_feel(npc, st, true)
+    push.enter_push_through(npc, st, "test", false)
+    squad.rush_to_target = true
+    npc._damage = true
+
+    push.reset_npc_anomaly_state(npc)
+    t.eq(npc._damage, false, "engine damage flag is switched off")
+    t.eq(npc._feel, false, "feel is switched off")
+    t.eq(st.push_through, nil, "push-through is ended")
+    t.eq(squad.rush_to_target, false, "squad rush is cleared")
+    t.ok(st.took_damage == nil and st.contacted == nil, "contact state is cleared")
+end
+
+t.done()

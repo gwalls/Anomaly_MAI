@@ -1,0 +1,193 @@
+local dir = debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]*$") or "."
+package.path = dir .. "/?.lua;" .. package.path
+local H = require("harness")
+local t = H.suite("avoidance")
+local vec, MOVE = H.vec, H.move
+
+local function setup(settings)
+    local s = { debug_mode = true, rank_master_miss_chance = 0, combat_only_damage = false,
+        walking_immunity = false, standing_immunity = false }
+    for k, v in pairs(settings or {}) do s[k] = v end
+    local w = H.new({ settings = s })
+    w:mod("core").update_mcm_cache()
+    w.near = w:anomaly({ id = 1, name = "zone_near", pos = vec(10, 0, 0) })
+    w.far = w:anomaly({ id = 2, name = "zone_far", pos = vec(35, 0, 0) })
+    local cache, avoid = w:mod("cache"), w:mod("avoidance")
+    w.tick = function()
+        cache.ensure_cache()
+        local index = {}
+        for _, a in ipairs(cache.get_anomalies()) do index[a.name] = a.pos end
+        avoid.begin_tick(index)
+    end
+    w.tick()
+    return w, avoid, w:mod("state").npc_state
+end
+
+local function touch(w, zone, npc)
+    w:mod("damage").on_anomaly_before_activate(zone, npc, {})
+end
+
+do
+    local w, avoid, state = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near", "a zone in range is restricted when detection is certain")
+    t.eq(w:count("invalidate_restrictions"), 1, "a close new zone forces a reroute")
+    t.eq(npc._feel, true, "a solo stalker is its own scout and feels")
+    t.eq(state[10].known_anomalies.zone_near.detected, true, "the detection is remembered")
+
+    w:clear_log()
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("add_restrictions"), 0, "an unchanged set is not re-issued")
+
+    npc._pos = vec(20, 0, 0)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "a second zone coming into range is added")
+
+    npc._pos = vec(200, 0, 0)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "", "restrictions are dropped away from every zone")
+    t.eq(npc._feel, false, "and feel is switched off")
+end
+
+do
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 3.5), rank = "master" })
+    npc._inside = true
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_far", "a zone the NPC stands in is not restricted, others still are")
+    t.eq(w:count("movement_enabled%(true%)"), 1, "movement is forced on inside a zone")
+
+    npc._wounded = true
+    w:clear_log()
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("movement_enabled"), 0, "but not for a wounded NPC")
+end
+
+do
+    local w, avoid = setup({ engine_avoidance = false })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc._feel, false, "feel stays off with engine avoidance off")
+    t.eq(npc:in_restrictions(), "zone_near", "restrictions still apply")
+end
+
+do
+    local w, avoid = setup()
+    local camper = w:npc({ id = 10, name = "camper", pos = vec(0, 0, 0), rank = "master", scheme = "camper" })
+    avoid.update_npc_restrictions(camper, 30)
+    t.eq(camper:in_restrictions(), "", "a static post gets no restrictions")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.run })
+    npc._enemy = {}
+    npc._inside = true
+
+    avoid.update_npc_restrictions(npc, 30)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("first contact %-> discovered %[zone_near%]"), 1, "the first touch is a discovery")
+    t.eq(state[10].contacted, true, "the victim is marked")
+    t.eq(npc._feel, true, "and feels")
+    t.eq(state[10].push_through, nil, "no sprint on first contact")
+
+    for _ = 1, 3 do
+        w:advance(2000)
+        touch(w, w.near, npc)
+        avoid.update_npc_restrictions(npc, 30)
+    end
+    t.eq(state[10].push_through, nil, "no sprint while the hold lasts")
+    w:advance(2000)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    w:advance(1600)
+    t.eq(state[10].push_through, true, "sprints once hits outlast the hold")
+    t.eq(w:count("sprinting through %(in contact, single%)"), 1, "as an in-contact sprint")
+
+    npc._pos = vec(10, 0, 20)
+    npc._inside = false
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, nil, "the sprint ends clear of the zone")
+    t.eq(w:count("cleared %(out of damage AoE%)"), 1, "and says so")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1) })
+    npc._inside = true
+    npc._wounded = true
+    avoid.update_npc_restrictions(npc, 30)
+    for _ = 1, 8 do
+        touch(w, w.near, npc)
+        avoid.update_npc_restrictions(npc, 30)
+        w:advance(2000)
+    end
+    t.eq(state[10].push_through, nil, "a wounded NPC is never told to sprint")
+    t.eq(w:count("sprinting through"), 0, "no sprint line for it")
+
+    npc._wounded = false
+    state[10].push_through = true
+    state[10].push_through_single = true
+    npc._wounded = true
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("wounded %-> sprint cancelled"), 1, "a sprint in progress is cancelled when the NPC goes down")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.stand })
+    npc._inside = true
+    npc._target_move = MOVE.stand
+    avoid.update_npc_restrictions(npc, 30)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    w:advance(2000)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    w:advance(1600)
+    t.eq(w:count("sprinting through %(parked in zone, single%)"), 1, "an NPC parked inside a zone sprints on the second touch")
+end
+
+do
+    local w, avoid, state = setup({ shared_squad_memory = true, rank_novice_miss_chance = 100 })
+    local scout = w:npc({ id = 10, name = "scout", pos = vec(0, 0, 0), rank = "master" })
+    local mate = w:npc({ id = 11, name = "mate", pos = vec(0, 0, 2) })
+    w:squad("s", { scout, mate })
+    avoid.update_npc_restrictions(scout, 30)
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), true, "the squad knows what its scout found")
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_far", w.now, 60000), false, "but not what nobody found")
+    t.eq(avoid.squad_knows_anomaly(scout, "zone_near", w.now, 60000), false, "an NPC's own memory does not count")
+    avoid.update_npc_restrictions(mate, 30)
+    t.eq(mate:in_restrictions(), "zone_near", "a squadmate adopts the discovery without rolling")
+    t.eq(mate._feel, false, "only the scout feels")
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now + 61000, 60000), false, "squad knowledge decays")
+end
+
+do
+    local w, avoid, state = setup({ npc_stuck_timeout = 10 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    for _ = 1, 7 do
+        avoid.update_npc_restrictions(npc, 30)
+        w:advance(2000)
+    end
+    t.eq(w:count("stalled: 12s without progress"), 1, "an NPC routing with no progress stalls")
+    t.eq(w:count("stalled: .* feel=true action=alife/0 move=walk target=walk"), 1, "the line says what it was doing")
+    t.eq(state[10].push_through, true, "and it sprints through the field")
+    t.eq(state[10].push_through_single, nil, "in field mode")
+end
+
+do
+    local w, avoid, state = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1) })
+    local st = { hit_streak_start = w.now - 4000, last_anomaly = { name = "zone_near" }, feel_on = true }
+    avoid.log_contact_state(npc, st, npc._pos, w.now)
+    t.eq(w:count("%[CONTACT%] %[npc%] zone=%[zone_near%] dist=1.0 .* hits_for=4.0s hp=1.00"), 1,
+        "the contact line reports the zone, distance and hit streak")
+    avoid.begin_tick({})
+    avoid.log_contact_state(npc, st, npc._pos, w.now)
+    t.eq(w:count("zone=%[zone_near%] dist=%?"), 1, "distance is unknown for a zone that is not cached")
+end
+
+t.done()
