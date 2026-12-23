@@ -17,6 +17,33 @@
     <string id="ui_mcm_nda_general_title">
         <text>General Settings</text>
     </string>
+    <string id="ui_mcm_nda_group_detection_title">
+        <text>Detection</text>
+    </string>
+    <string id="ui_mcm_nda_group_damage_title">
+        <text>Damage</text>
+    </string>
+    <string id="ui_mcm_nda_debug_experimental_header">
+        <text>Experimental - leave both ON unless testing</text>
+    </string>
+    <string id="ui_mcm_nda_preset_header">
+        <text>Presets</text>
+    </string>
+    <string id="ui_mcm_nda_preset_note">
+        <text>A preset sets every option on the Detection, Damage and Community pages at once. General and Debug are left alone. Press a preset button, then Apply. Conservative is what a fresh install uses.</text>
+    </string>
+    <string id="ui_mcm_nda_preset_conservative">
+        <text>Conservative preset</text>
+    </string>
+    <string id="ui_mcm_nda_preset_conservative_desc">
+        <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. Few extra bodies to loot. These are the default values.</text>
+    </string>
+    <string id="ui_mcm_nda_preset_sandbox">
+        <text>Sandbox preset</text>
+    </string>
+    <string id="ui_mcm_nda_preset_sandbox_desc">
+        <text>Anomalies are lethal at all times for every loaded NPC: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. The mod also stays active during emissions. Expect noticeably more dead stalkers.</text>
+    </string>
     <string id="ui_mcm_nda_debug_title">
         <text>Настройки отладки</text>
     </string>
@@ -129,14 +156,14 @@
         <text>Anomaly Memory (s)</text>
     </string>
     <string id="ui_mcm_nda_anomaly_memory_decay_desc">
-        <text>How long an NPC remembers a detected anomaly after leaving the area. Remembered anomalies bypass the miss roll, so avoidance stays reliable. Set to 0 to disable memory entirely. Default: 30s</text>
+        <text>How long an NPC remembers a detected anomaly after leaving the area. Remembered anomalies bypass the miss roll, so avoidance stays reliable. Set to 0 to disable memory entirely. Default: 60s</text>
     </string>
 
     <string id="ui_mcm_nda_shared_squad_memory">
         <text>Shared Squad Memory</text>
     </string>
     <string id="ui_mcm_nda_shared_squad_memory_desc">
-        <text>When one squad member detects an anomaly, the rest of the squad routes around it too, without each rolling to notice it. Makes a squad avoid as a group instead of individually. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: OFF</text>
+        <text>When one squad member detects an anomaly, the rest of the squad routes around it too, without each rolling to notice it. Makes a squad avoid as a group instead of individually. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_legacy_anomaly_ignores">
@@ -167,6 +194,13 @@
     </string>
     <string id="ui_mcm_nda_combat_only_damage_desc">
         <text>НПС получают урон от аномалий только в бою (есть враг). Вне боя они по-прежнему обнаруживают и обходят аномалии, но не получают урон от зон, мимо которых проходят. Пока этот параметр ВКЛ, он переопределяет "Неуязвимость идущих НПС", "Стоящие НПС неуязвимы", "Период защиты" и множители промаха по движению/рангу (вне боя НПС и так неуязвимы); выключите его, чтобы использовать эти настройки. По умолчанию: ВКЛ</text>
+    </string>
+
+    <string id="ui_mcm_nda_active_during_surge">
+        <text>Stay Active During Emissions</text>
+    </string>
+    <string id="ui_mcm_nda_active_during_surge_desc">
+        <text>Keep anomaly detection, avoidance and the damage rules running during emissions and psi storms. When OFF the mod pauses for the whole event: stalkers stop updating which anomalies they avoid, and any anomaly can hurt any stalker regardless of the Damage settings. Default: OFF</text>
     </string>
 
     <string id="ui_mcm_nda_block_anomalies_on_corpses">
@@ -228,7 +262,7 @@
         <text>Combat</text>
     </string>
     <string id="ui_mcm_nda_combat_miss_multiplier_desc">
-        <text>Miss chance multiplier when NPC is in combat. Distracted NPCs are much more likely to run into anomalies. Default: 3.0x</text>
+        <text>Miss chance multiplier when NPC is in combat. Distracted NPCs are much more likely to run into anomalies. Default: 1.5x</text>
     </string>
     
     <!-- ### Rank Settings ### -->
@@ -237,56 +271,56 @@
         <text>Novice</text>
     </string>
     <string id="ui_mcm_nda_rank_novice_miss_chance_desc">
-        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 75%</text>
+        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 70%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_trainee_miss_chance">
         <text>Trainee</text>
     </string>
     <string id="ui_mcm_nda_rank_trainee_miss_chance_desc">
-        <text>Base miss chance for Trainee stalkers. Default: 50%</text>
+        <text>Base miss chance for Trainee stalkers. Default: 60%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_experienced_miss_chance">
         <text>Experienced</text>
     </string>
     <string id="ui_mcm_nda_rank_experienced_miss_chance_desc">
-        <text>Base miss chance for Experienced stalkers. Default: 30%</text>
+        <text>Base miss chance for Experienced stalkers. Default: 50%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_professional_miss_chance">
         <text>Professional</text>
     </string>
     <string id="ui_mcm_nda_rank_professional_miss_chance_desc">
-        <text>Base miss chance for Professional stalkers. Default: 15%</text>
+        <text>Base miss chance for Professional stalkers. Default: 40%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_veteran_miss_chance">
         <text>Veteran</text>
     </string>
     <string id="ui_mcm_nda_rank_veteran_miss_chance_desc">
-        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 10%</text>
+        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 30%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_expert_miss_chance">
         <text>Expert</text>
     </string>
     <string id="ui_mcm_nda_rank_expert_miss_chance_desc">
-        <text>Base miss chance for Expert stalkers. Default: 5%</text>
+        <text>Base miss chance for Expert stalkers. Default: 20%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_master_miss_chance">
         <text>Master</text>
     </string>
     <string id="ui_mcm_nda_rank_master_miss_chance_desc">
-        <text>Base miss chance for Master stalkers. Default: 0%</text>
+        <text>Base miss chance for Master stalkers. Default: 10%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_legend_miss_chance">
         <text>Legend</text>
     </string>
     <string id="ui_mcm_nda_rank_legend_miss_chance_desc">
-        <text>Base miss chance for Legend stalkers. Default: 0%</text>
+        <text>Base miss chance for Legend stalkers. Default: 5%</text>
     </string>
 
     <!-- ### Anomaly Kill Rate Limit ### -->
@@ -453,7 +487,7 @@
         <text>Stuck Timeout (s)</text>
     </string>
     <string id="ui_mcm_nda_npc_stuck_timeout_desc">
-        <text>Seconds an NPC can try to route around a field without making net progress (e.g. walking in circles) before it commits to sprinting straight through, taking damage. Default: 20</text>
+        <text>Seconds an NPC can try to route around a field without making net progress (e.g. walking in circles) before it commits to sprinting straight through, taking damage. Default: 40</text>
     </string>
 
     <string id="ui_mcm_nda_engine_avoidance">
@@ -467,7 +501,7 @@
         <text>Clear Engine Avoid-Walls</text>
     </string>
     <string id="ui_mcm_nda_clear_avoid_restrictors_desc">
-        <text>Some base-game anomaly fields are spawned as global "avoid" zones (restrictor_type 2) that the engine forces EVERY NPC to route around, regardless of damage settings. In single-corridor spots (e.g. the Cordon railway tunnel, lined with witches-galantine zones) there is no path around, so NPCs get permanently stuck at the entrance even with no damage. This clears that engine wall so NDA's own avoidance + sprint-through manages the field instead. Does NOT change anomaly damage to the player. Default: ON</text>
+        <text>Some base-game anomaly fields are spawned as global "avoid" zones (restrictor_type 2) that the engine forces EVERY NPC to route around, regardless of damage settings. In single-corridor spots (e.g. the Cordon railway tunnel, lined with witches-galantine zones) there is no path around, so NPCs get permanently stuck at the entrance even with no damage. This clears that engine wall so NDA's own avoidance + sprint-through manages the field instead. While this is on, NDA also switches off the modded exes' own script that turns anomalies into such walls whenever a mutant is nearby. Does NOT change anomaly damage to the player. Default: ON</text>
     </string>
 
     <!-- ### Community Exclusions ### -->
