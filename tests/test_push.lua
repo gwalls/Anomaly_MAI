@@ -187,4 +187,21 @@ do
     t.eq(push.avoidance_stalled(npc, st, vec(0, 0, 0), 242000, 40000, false), true, "and they run again once it stops arriving")
 end
 
+do
+    local w, push, npc, st = setup()
+    local beh = { path_index = 1 }
+    w.G.db.storage[10] = { active_scheme = "beh", beh = beh, move_mgr = { last_index = 7 } }
+    push.reached_waypoint(npc, st)
+    t.eq(push.reached_waypoint(npc, st), false, "a beh NPC on its way has not arrived")
+    beh.am_i_reached = true
+    t.eq(push.reached_waypoint(npc, st), true, "a beh NPC arrives at its post")
+    t.eq(push.reached_waypoint(npc, st), false, "once")
+    beh.am_i_reached = nil
+    t.eq(push.reached_waypoint(npc, st), false, "leaving is not arriving")
+    beh.am_i_reached = true
+    t.eq(push.reached_waypoint(npc, st), true, "coming back to the same post is")
+    beh.path_index, beh.am_i_reached = 2, nil
+    t.eq(push.reached_waypoint(npc, st), true, "so is moving on to the next post between two checks")
+end
+
 t.done()

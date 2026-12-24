@@ -12,6 +12,7 @@ local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
 
 local is_wounded = zz_nda_npc.is_wounded
 local is_travelling = zz_nda_npc.is_travelling
+local is_parked = zz_nda_npc.is_parked
 
 
 -- Minimum net distance in meters an NPC must move to register progress during avoidance.
@@ -29,6 +30,8 @@ local STUCK_HARD_PROGRESS_DIST = 24
 -- Lets an in-flight bolt-throw animation finish so its CMissile leaves the hand HudItem
 -- slot before the movement transition, avoiding the CKinematics skeleton-mutex deadlock.
 local FEEL_TO_RUSH_DELAY = 1.5
+
+local SETTLED_MS = 6000
 
 
 -- [ Feel & Squad Rush ]--
@@ -68,7 +71,7 @@ end
 -- Mark one NPC as pushing through: drop restrictions/feel and set state. Doesn't touch the
 -- squad rush flag (set_squad_running's job). `single` = in-contact mode (exits when clear of
 -- any damage radius); field mode (stuck) exits when no anomalies remain nearby, or on reaching
--- a waypoint clear of them.
+-- a waypoint clear of them. Either ends once the NPC has settled (sprint_settled).
 function enter_push_through(npc, st, reason, single)
     st.pre_push_run        = (safe_call(npc.movement_type, npc) == move.run)
     st.push_through        = true
@@ -97,6 +100,7 @@ function exit_push_through(npc, st)
     st.push_through_single = nil
     st.push_anchor_pos     = nil
     st.push_anchor_time    = nil
+    st.parked_since        = nil
     st.pre_push_run        = nil
 end
 
@@ -180,11 +184,27 @@ end
 -- that is pinned or bouncing off a blocked zone does not.
 function reached_waypoint(npc, st)
     local storage = db.storage[npc:id()]
-    local mgr = storage and storage.move_mgr
-    local index = mgr and mgr.last_index
-    if index == st.waypoint then return false end
-    st.waypoint = index
-    return index ~= nil
+    local index, at_post
+    if storage and storage.active_scheme == "beh" and storage.beh then
+        index, at_post = storage.beh.path_index, storage.beh.am_i_reached == true
+    else
+        local mgr = storage and storage.move_mgr
+        index, at_post = mgr and mgr.last_index, false
+    end
+    local arrived = index ~= nil and (index ~= st.waypoint or (at_post and not st.at_post))
+    st.waypoint, st.at_post = index, at_post
+    return arrived
+end
+
+-- True once a sprinting NPC has been parked for SETTLED_MS: it has nowhere left to run to, so
+-- the sprint does nothing but keep its avoidance off.
+function sprint_settled(npc, st, now)
+    if not is_parked(npc) then
+        st.parked_since = nil
+        return false
+    end
+    st.parked_since = st.parked_since or now
+    return now - st.parked_since >= SETTLED_MS
 end
 
 -- Stall test shared by both avoidance branches.

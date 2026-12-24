@@ -147,7 +147,44 @@ do
     touch(w, w.near, npc)
     avoid.update_npc_restrictions(npc, 30)
     w:advance(1600)
-    t.eq(w:count("sprinting through %(parked in zone, single%)"), 1, "an NPC parked inside a zone sprints on the second touch")
+    t.eq(w:count("sprinting through"), 0, "an NPC parked inside a zone gets time to be walked out")
+    w:advance(400)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    w:advance(1600)
+    t.eq(w:count("sprinting through %(parked in zone, single%)"), 1, "and sprints if it is still there after that")
+    t.eq(npc._feel, false, "without feel")
+
+    for _ = 1, 4 do
+        w:advance(2000)
+        touch(w, w.near, npc)
+        avoid.update_npc_restrictions(npc, 30)
+    end
+    t.eq(state[10].push_through, nil, "a sprint that moves nobody ends")
+    t.eq(w:count("cleared %(stopped moving, still inside%)"), 1, "and the log says where")
+    t.eq(npc._feel, true, "feel is back on so the engine can walk the NPC out")
+end
+
+do
+    local w, avoid, state = setup()
+    local push = w:mod("push")
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    push.enter_push_through(npc, state[10] or (function() state[10] = {} return state[10] end)(), "test", false)
+    push.set_squad_running(npc)
+    npc._path_done = true
+    avoid.update_npc_restrictions(npc, 30)
+    w:advance(4000)
+    npc._path_done = false
+    avoid.update_npc_restrictions(npc, 30)
+    npc._path_done = true
+    w:advance(4000)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, true, "a short stop does not end a field sprint")
+    w:advance(6000)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, nil, "standing still does")
+    t.eq(state[10].contacted, nil, "an NPC clear of the zones is not treated as a victim")
+    t.eq(npc:in_restrictions(), "zone_near", "and avoids again")
 end
 
 do

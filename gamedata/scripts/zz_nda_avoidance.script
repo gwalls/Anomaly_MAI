@@ -50,6 +50,7 @@ local request_push_through = zz_nda_push.request_push_through
 local stuck_since = zz_nda_push.stuck_since
 local avoidance_stalled = zz_nda_push.avoidance_stalled
 local reached_waypoint = zz_nda_push.reached_waypoint
+local sprint_settled = zz_nda_push.sprint_settled
 
 
 -- Max concurrent anomaly restrictions per NPC. Keep this high. The cap is a ceiling, not a
@@ -72,6 +73,10 @@ local ZONE_CLEAR_MARGIN = 2.5
 -- How long a feeling NPC may keep taking hits before the in-contact sprint replaces the
 -- engine back-away.
 local CONTACT_HOLD_MS = 6000
+
+-- The same for an NPC parked in the zone. It has to be long enough for the back-away to get
+-- going: on the first hit everyone who was standing still looks parked.
+local PARKED_HOLD_MS = 3500
 
 -- Per-tick anomaly name->pos map, built ONCE at the top of nda_periodic_tick from
 -- anomaly_cache and reused by every NPC's memory bookkeeping below. Avoids rebuilding an
@@ -208,6 +213,13 @@ function update_npc_restrictions(npc, detection_radius)
             exit_push_through(npc, st)
             dbg_log("PUSH_THROUGH", "[%s] cleared (%s)", npc:name() or "?", reason)
             -- fall through to normal detection/restriction logic
+        elseif sprint_settled(npc, st, current_time) then
+            -- Still in a zone: feel again, so the engine's back-away can walk it out.
+            local inside = next(inside_now) ~= nil
+            exit_push_through(npc, st)
+            if inside then st.contacted, st.took_damage = true, nil end
+            dbg_log("PUSH_THROUGH", "[%s] cleared (stopped moving%s) %s", npc:name() or "?",
+                inside and ", still inside" or "", safe_call(motion_text, npc) or "?")
         else
             -- Still committed: keep restrictions/feel off and run. Direct set_movement_type
             -- here (not just the squad rush flag, which only moves xr_reach_task NPCs) keeps the
@@ -252,9 +264,9 @@ function update_npc_restrictions(npc, detection_radius)
         -- as a real fallback), force the zone that hit it into memory, and HOLD -- fall through
         -- to routing/feel instead of blind-sprinting deeper. The engine back-away is what walks
         -- it out and keeps the zone blocked for it, so sprint only once hits have gone on for
-        -- CONTACT_HOLD_MS (the back-away failed), or at once for an NPC that has no feel or is
-        -- parked out of combat while the engine still has it inside the zone (nothing is
-        -- moving it).
+        -- CONTACT_HOLD_MS (the back-away failed), after PARKED_HOLD_MS for an NPC parked out of
+        -- combat while the engine still has it inside the zone (nothing is moving it), or at
+        -- once for an NPC that has no feel.
         if not st.contacted then
             st.contacted = true
             if st.last_anomaly and st.last_anomaly.name then
@@ -267,7 +279,7 @@ function update_npc_restrictions(npc, detection_radius)
         elseif wounded then
             st.hit_streak_start = current_time
         elseif not safe_call(npc.best_enemy, npc) and npc_inside_anomaly(npc) ~= false
-               and is_parked(npc) then
+               and is_parked(npc) and (current_time - st.hit_streak_start) >= PARKED_HOLD_MS then
             request_push_through(npc, st, "parked in zone", true)
             return
         elseif not st.feel_on or (current_time - st.hit_streak_start) > CONTACT_HOLD_MS then
