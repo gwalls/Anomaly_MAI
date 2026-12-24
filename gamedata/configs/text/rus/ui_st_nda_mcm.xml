@@ -179,7 +179,7 @@
         <text>Outfit Protection</text>
     </string>
     <string id="ui_mcm_nda_enable_armor_damage_mult_desc">
-        <text>Stalkers take the anomaly damage you would take in the same outfit and helmet, including your difficulty setting. Artefacts, drugs and wear are not counted.</text>
+        <text>Stalkers take the anomaly damage you would take in the same outfit and helmet, including your difficulty setting. Higher ranks take up to 20% less, in place of the artefacts and drugs you can use.</text>
     </string>
     
     <string id="ui_mcm_nda_immune_zero_miss_chance">

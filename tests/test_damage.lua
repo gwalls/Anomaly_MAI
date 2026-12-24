@@ -150,9 +150,12 @@ do
     t.ok(near(damage.get_npc_anomaly_damage(suit, hit.strike, 0.5), 0.2), "impact protection comes off in full")
     t.eq(damage.get_npc_anomaly_damage(suit, hit.strike, 0.2), 0, "a hit weaker than the armor does nothing, as for the player")
     t.eq(damage.get_npc_anomaly_damage(suit, hit.radiation, 0.4), 0.4, "radiation is left alone")
+    suit._rank = "legend"
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 0.75), 0.48), "the rank bonus takes its share after the armor")
+    suit._rank = "novice"
     w.difficulty = 3
     t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 0.75), 1.0), "a higher difficulty hurts stalkers more too")
-    t.eq(w:count("%[ARMOR%].*in %[suit %+ helm%] took a shock hit of 0.75"), 2, "the log names what it wears")
+    t.eq(w:count("%[ARMOR%].*%(novice%) in %[suit %+ helm%] took a shock hit of 0.75"), 2, "the log names what it wears")
 end
 
 do
@@ -184,6 +187,18 @@ do
     suit._worn = { [12] = {} }
     t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 1), 0.8), "a real helmet too")
     suit._worn = nil
+
+    local legend = npc(14, "stalker_suit")
+    for rank, taken in pairs({ novice = 0.7, trainee = 0.7, experienced = 0.67, professional = 0.64,
+                               veteran = 0.6, expert = 0.56, master = 0.53, legend = 0.5, odd_rank = 0.7 }) do
+        legend._rank = rank
+        t.ok(near(damage.get_npc_anomaly_damage(legend, hit.shock, 1), taken * 0.8), rank .. " has the right bonus")
+    end
+    legend._rank = "legend"
+    t.ok(near(damage.get_npc_anomaly_damage(legend, hit.strike, 1), 0.35 * 0.8), "the bonus does not lift the 65 percent limit")
+    t.eq(damage.get_npc_anomaly_damage(legend, hit.radiation, 1), 1, "or touch radiation")
+    legend._worn = { [7] = {} }
+    t.ok(near(damage.get_npc_anomaly_damage(legend, hit.shock, 1), 0.8 * 0.8), "it counts with armor really worn")
 
     w.G.grok_actor_damage_balancer.game_num = nil
     t.ok(near(damage.get_npc_anomaly_damage(bare, hit.shock, 1), 1), "an unknown difficulty changes nothing")

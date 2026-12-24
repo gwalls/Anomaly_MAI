@@ -224,6 +224,13 @@ local GAMMA_MAX_PROTECTION = 0.65
 local GAMMA_DIFFICULTY = { 0.65, 0.8, 1.0, 1.2 }
 local ENGINE_DIFFICULTY = { [0] = "gd_novice", "gd_stalker", "gd_veteran", "gd_master" }
 
+-- Stands in for the artefacts and drugs the player has and a stalker does not. Well below what
+-- one artefact gives (about 0.15-0.30), because it covers every damage type.
+local RANK_PROTECTION = {
+    novice = 0, trainee = 0, experienced = 0.03, professional = 0.06,
+    veteran = 0.10, expert = 0.14, master = 0.17, legend = 0.20,
+}
+
 local NO_ARMOR = {}
 local visual_armor_cache = {}
 local gamma_protection_cache = {}
@@ -272,21 +279,24 @@ function get_npc_anomaly_damage(npc, hit_type, power)
     local worn = safe_call(npc.item_in_slot, npc, OUTFIT_SLOT) or safe_call(npc.item_in_slot, npc, HELMET_SLOT)
     local armor = worn and NO_ARMOR or get_npc_armor(npc)
 
+    local rank = ranks and safe_call(ranks.get_obj_rank_name, npc) or "novice"
+    local bonus = RANK_PROTECTION[rank] or 0
+
     local result
     local balancer = grok_actor_damage_balancer
     if balancer and balancer.get_outfit_value then
         local protection = gamma_protection(balancer, armor.outfit, hit_type)
-                         + gamma_protection(balancer, armor.helmet, hit_type)
+                         + gamma_protection(balancer, armor.helmet, hit_type) + bonus
         result = power * (1 - mmin(protection, GAMMA_MAX_PROTECTION))
                * (GAMMA_DIFFICULTY[balancer.game_num] or 1)
     else
         local protection = engine_protection(armor.outfit, kind) + engine_protection(armor.helmet, kind)
         local difficulty = ENGINE_DIFFICULTY[level.get_game_difficulty()] or "gd_stalker"
-        result = mmax(0, power - protection)
+        result = mmax(0, power - protection) * (1 - bonus)
                * (SYS_GetParam(2, "actor_immunities_" .. difficulty, kind.name .. "_immunity", 1) or 1)
     end
 
-    dbg_log("ARMOR", "[%s] in [%s + %s] took a %s hit of %.2f as %.2f", npc:name() or "?",
+    dbg_log("ARMOR", "[%s] (%s) in [%s + %s] took a %s hit of %.2f as %.2f", npc:name() or "?", rank,
         worn and "worn armor" or armor.outfit or "no outfit", armor.helmet or "no helmet",
         kind.name, power, result)
     return result
