@@ -118,7 +118,10 @@ local function run(H, opts)
             downed._inside = false
         end
         if tick == 4 then touch(g2, victim) end
-        if tick == 5 then victim._alive = false end
+        if tick == 5 then
+            victim._alive = false
+            w:fire("npc_on_hit_callback", victim, 1, vec(), g2, "from_death_callback")
+        end
         if tick >= 4 and tick <= 9 then touch(g1, parked) end
         if tick == 6 then touch(g2, story) end
         if tick == 6 then touch(g2, companion) end

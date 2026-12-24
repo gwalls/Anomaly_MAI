@@ -51,7 +51,7 @@ local reset_npc_anomaly_state = zz_nda_push.reset_npc_anomaly_state
 local update_npc_restrictions = zz_nda_avoidance.update_npc_restrictions
 local begin_tick = zz_nda_avoidance.begin_tick
 
-local check_anomaly_deaths = zz_nda_deaths.check_anomaly_deaths
+local on_npc_hit = zz_nda_deaths.on_npc_hit
 
 local UPDATE_INTERVAL_SEC = 2.0
 
@@ -106,9 +106,6 @@ function nda_periodic_tick()
     if not db.actor then return end
     if is_ignore_level() then return end
 
-    local current_time = time_global()
-
-    check_anomaly_deaths(current_time)
     ensure_cache()
 
     -- Build the anomaly name->pos map once per tick; every NPC's memory bookkeeping reuses it.
@@ -293,6 +290,7 @@ function on_game_start()
     RegisterScriptCallback("npc_on_net_spawn", on_npc_net_spawn)
     RegisterScriptCallback("anomaly_on_before_activate", on_anomaly_before_activate)
     RegisterScriptCallback("npc_on_before_hit", on_npc_before_hit)
+    RegisterScriptCallback("npc_on_hit_callback", on_npc_hit)
     RegisterScriptCallback("actor_on_interaction", on_actor_interaction)
     RegisterScriptCallback("on_game_load", on_game_load)
     RegisterScriptCallback("actor_on_first_update", on_game_load)

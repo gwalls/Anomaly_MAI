@@ -19,7 +19,7 @@ end
 do
     local w, main = setup()
     for _, name in ipairs({ "on_option_change", "npc_on_net_destroy", "npc_on_net_spawn",
-        "anomaly_on_before_activate", "npc_on_before_hit", "actor_on_interaction", "on_game_load",
+        "anomaly_on_before_activate", "npc_on_before_hit", "npc_on_hit_callback", "actor_on_interaction", "on_game_load",
         "actor_on_first_update", "on_level_changing" }) do
         t.eq(w.callbacks[name] and #w.callbacks[name], 1, "registers " .. name)
     end

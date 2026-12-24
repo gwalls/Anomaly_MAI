@@ -4,11 +4,20 @@ local H = require("harness")
 local t = H.suite("deaths")
 local vec = H.vec
 
-local function info(w, extra)
-    local i = { name = "zone_a", section = "zone_mine_electric_weak", time = w.now, state = "combat",
-        rank = "veteran", community = "dolg", level = "l01_escape", pos = vec(1.4, 2.6, 3) }
-    for k, v in pairs(extra or {}) do i[k] = v end
-    return i
+local DEATH = "from_death_callback"
+
+local function setup(settings)
+    local s = { debug_death_news = true }
+    for k, v in pairs(settings or {}) do s[k] = v end
+    local w = H.new({ settings = s })
+    w:mod("core").update_mcm_cache()
+    w:actor()
+    w.zone = w:anomaly({ id = 1, name = "zone_a", section = "zone_mine_electric_weak" })
+    w.dead = w:npc({ id = 10, name = "dead", alive = false, rank = "veteran", community = "dolg", pos = vec(1.4, 2.6, 3) })
+    w.shooter = w:npc({ id = 20, name = "shooter", community = "bandit" })
+    w.capped = function() return (w:mod("kill_limit").kill_cap_reached("stalker", "novice", w.now)) end
+    w.settings.kill_cap_global = 1
+    return w, w:mod("deaths"), w:mod("state").npc_state
 end
 
 do
@@ -20,43 +29,63 @@ do
 end
 
 do
-    local w = H.new({ settings = { debug_death_news = true } })
-    w:actor()
-    local deaths, state, kills = w:mod("deaths"), w:mod("state").npc_state, w:mod("kill_limit")
-    w.settings.kill_cap_global = 1
-
-    local dead = w:npc({ id = 10, name = "dead", alive = false })
-    local alive = w:npc({ id = 11, name = "alive" })
-    local stale = w:npc({ id = 12, name = "stale", alive = false })
-    state[10] = { last_anomaly = info(w) }
-    state[11] = { last_anomaly = info(w) }
-    state[12] = { last_anomaly = info(w, { time = w.now - 6000 }) }
-    state[13] = { last_anomaly = info(w) }
-
-    deaths.check_anomaly_deaths(w.now)
+    local w, deaths, state = setup()
+    state[10] = { last_anomaly = { name = "zone_a", section = "zone_mine_electric_weak", state = "combat",
+        rank = "veteran", community = "dolg", level = "l01_escape", pos = vec(1.4, 2.6, 3) } }
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
     t.eq(w:count("%[NDA%]%[DEATH%] dead %(veteran Duty%) killed by zone_a %(zone_mine_electric_weak%) at l01_escape %[1, 3, 3%] while combat"),
-        1, "a death shortly after a touch is reported")
+        1, "a death the game blames on an anomaly is reported, with the last touch")
     t.eq(w:count("give_game_news"), 1, "and sent as news when that option is on")
-    t.eq(state[10].last_anomaly, nil, "the touch is consumed")
-    t.eq(kills.kill_cap_reached("stalker", "novice", w.now), true, "the kill counts toward the rate limit")
-    t.ok(state[11].last_anomaly ~= nil, "a survivor keeps its touch while it is recent")
-    t.eq(state[12].last_anomaly, nil, "a touch older than the window is dropped")
-    t.eq(w:count("%[DEATH%] stale"), 0, "and a late death is not blamed on the anomaly")
-    t.eq(state[13].last_anomaly, nil, "an NPC that went offline is dropped")
-
-    w:advance(6000)
-    deaths.check_anomaly_deaths(w.now)
-    t.eq(state[11].last_anomaly, nil, "the survivor's touch times out")
+    t.eq(w.capped(), true, "and counts toward the rate limit")
 end
 
 do
-    local w = H.new()
-    local deaths, state = w:mod("deaths"), w:mod("state").npc_state
-    w:npc({ id = 10, name = "dead", alive = false })
-    state[10] = { last_anomaly = info(w) }
-    deaths.check_anomaly_deaths(w.now)
+    local w, deaths, state = setup({ debug_mode = true, debug_death_map_spot = true })
+    w:mod("damage").on_anomaly_before_activate(w.zone, w:npc({ id = 11, name = "shot", enemy = {} }), {})
+    t.ok(state[11].last_anomaly ~= nil, "the victim had just touched an anomaly")
+    w.objects[11]._alive = false
+    deaths.on_npc_hit(w.objects[11], 1, vec(), w.shooter, DEATH)
+    t.eq(w:count("killed by"), 0, "being shot next to an anomaly is not an anomaly death")
+    t.eq(w:count("give_game_news"), 0, "sends no news")
+    t.eq(w:count("map_add_object_spot"), 0, "adds no marker")
+    t.eq(w.capped(), false, "and does not count toward the rate limit")
+    t.eq(w:count("%[DEATH%] %[shot%] killer=%[shooter%] anomaly=false"), 1, "the debug log names the real killer")
+end
+
+do
+    local w, deaths, state = setup()
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
+    t.eq(w:count("dead %(veteran Duty%) killed by zone_a"), 1, "a death with no recorded touch is described from the corpse")
+
+    w, deaths, state = setup()
+    state[10] = { last_anomaly = { name = "zone_b", section = "zone_b", rank = "novice", community = "bandit" } }
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
+    t.eq(w:count("dead %(veteran Duty%) killed by zone_a"), 1, "a touch of another anomaly is not used")
+end
+
+do
+    local w, deaths = setup()
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, 15)
+    t.eq(w.capped(), false, "an ordinary hit is not a death")
+    deaths.on_npc_hit(w.dead, 1, vec(), nil, DEATH)
+    t.eq(w.capped(), false, "a death with no killer is ignored")
+    w.surge = true
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
+    t.eq(w.capped(), false, "nothing is counted while paused for an emission")
+    w.surge = false
+    w.settings.mod_enabled = false
+    w:mod("core").update_mcm_cache()
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
+    t.eq(w.capped(), false, "or while the mod is off")
+    t.eq(w:count("PCALL_FAIL"), 0, "without errors")
+end
+
+do
+    local w, deaths = setup({ debug_death_news = false })
+    deaths.on_npc_hit(w.dead, 1, vec(), w.zone, DEATH)
     t.eq(w:count("%[DEATH%]"), 0, "nothing is printed with debug and death news both off")
-    t.eq(state[10].last_anomaly, nil, "but the death is still processed")
+    t.eq(w.capped(), true, "but the death still counts")
 end
 
 t.done()
+

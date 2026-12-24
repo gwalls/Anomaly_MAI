@@ -75,8 +75,7 @@ do
     flags = {}
     damage.on_anomaly_before_activate(fuzz, plain, flags)
     t.eq(flags.ret_value, nil, "an ignored zone still fires")
-    t.eq(state[10].took_damage, nil, "an ignored zone is not a contact")
-    t.eq(state[10].last_anomaly.name, "esc_zone_burning_fuzz_0000", "but is kept for death credit")
+    t.eq(state[10], nil, "an ignored zone is not a contact")
     t.eq(w:count("ignored type, no avoidance"), 1, "and its log line is tagged")
 
     damage.on_anomaly_before_activate(zone, plain, {})
@@ -84,7 +83,7 @@ do
     t.eq(state[10].last_anomaly.name, "zone_mine_electric_weak_02", "and becomes the last anomaly")
     t.eq(state[10].last_anomaly.community, "stalker", "with the victim's faction")
     damage.on_anomaly_before_activate(fuzz, plain, {})
-    t.eq(state[10].last_anomaly.name, "zone_mine_electric_weak_02", "a pending contact is not overwritten by an ignored zone")
+    t.eq(state[10].last_anomaly.name, "zone_mine_electric_weak_02", "a contact is not overwritten by an ignored zone")
 
     state[10] = nil
     w.surge = true

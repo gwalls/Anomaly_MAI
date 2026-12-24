@@ -5,6 +5,7 @@ local mmax = math.max
 local safe_call = zz_nda_core.safe_call
 local is_valid_object = zz_nda_core.is_valid_object
 local is_valid_stalker = zz_nda_core.is_valid_stalker
+local is_anomaly_object = zz_nda_core.is_anomaly_object
 local get_position_copy = zz_nda_core.get_position_copy
 local get_mcm_setting = zz_nda_core.get_mcm_setting
 local is_mod_enabled = zz_nda_core.is_mod_enabled
@@ -137,6 +138,18 @@ end
 
 -- [ Anomaly Before Activate ]--
 
+function describe_contact(zone, npc)
+    return {
+        name = safe_call(zone.name, zone) or "unknown",
+        section = safe_call(zone.section, zone) or "unknown",
+        state = get_movement_state_name(npc),
+        rank = ranks and ranks.get_obj_rank_name and safe_call(ranks.get_obj_rank_name, npc) or "unknown",
+        community = get_npc_community(npc) or "unknown",
+        level = level.name(),
+        pos = get_position_copy(npc)
+    }
+end
+
 function on_anomaly_before_activate(zone, obj, flags)
     if not is_mod_enabled() then return end
     if not obj then return end
@@ -169,38 +182,18 @@ function on_anomaly_before_activate(zone, obj, flags)
         return
     end
     
-    local zone_name = safe_call(zone.name, zone) or "unknown"
-    local zone_section = safe_call(zone.section, zone) or "unknown"
-    local rank = "unknown"
-    if ranks and ranks.get_obj_rank_name then
-        rank = safe_call(ranks.get_obj_rank_name, obj) or "unknown"
-    end
-    local state = get_movement_state_name(obj)
-    local community = get_npc_community(obj) or "unknown"
-    
-    local ignored = is_always_skip_anomaly(zone_name)
+    local contact = describe_contact(zone, obj)
+    local ignored = is_always_skip_anomaly(contact.name)
 
     dbg_log("DAMAGE", "[%s] (%s %s) walked into [%s] hp=%s%s",
-        obj:name() or "?", rank, state, zone_name, health_text(obj),
+        obj:name() or "?", contact.rank, contact.state, contact.name, health_text(obj),
         ignored and " (ignored type, no avoidance)" or "")
+    if ignored then return end
 
     local st = npc_state[obj_id]
     if not st then st = {}; npc_state[obj_id] = st end
-    if ignored then
-        if st.took_damage then return end
-    else
-        st.took_damage = true
-    end
-    st.last_anomaly = {
-        name = zone_name,
-        section = zone_section,
-        time = time_global(),
-        state = state,
-        rank = rank,
-        community = community,
-        level = level.name(),          -- internal level id where contact happened
-        pos = get_position_copy(obj)   -- victim position at moment of contact
-    }
+    st.took_damage = true
+    st.last_anomaly = contact
 end
 
 
@@ -299,13 +292,7 @@ function on_npc_before_hit(npc, shit, bone_id, flags)
     if not is_stalker then return end
     
     local who = shit.draftsman
-    if not who then return end
-    
-    local is_anomaly = false
-    if who.is_anomaly then
-        is_anomaly = safe_call(who.is_anomaly, who)
-    end
-    if not is_anomaly then return end
+    if not is_anomaly_object(who) then return end
     
     if get_mcm_setting("enable_armor_damage_mult", true) then
         local mult = get_npc_dmg_mult(npc, who)

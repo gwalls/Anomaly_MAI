@@ -47,6 +47,10 @@ function is_valid_stalker(obj)
     return alive == true
 end
 
+function is_anomaly_object(obj)
+    return obj ~= nil and obj.is_anomaly ~= nil and safe_call(obj.is_anomaly, obj) == true
+end
+
 function get_position_copy(obj)
     if not is_valid_object(obj) then return nil end
     local pos = safe_call(obj.position, obj)
