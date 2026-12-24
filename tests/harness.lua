@@ -42,7 +42,7 @@ H.move = MOVE
 local IDS = {
     action_alife_planner = 2, action_combat_planner = 3, action_danger_planner = 4,
     action_gather_items = 5, action_death_planner = 6, action_anomaly_planner = 7,
-    detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40,
+    detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40, property_alive = 41,
 }
 H.ids = IDS
 
@@ -141,6 +141,15 @@ function Npc:accessible() return self._accessible ~= false end
 function Npc:inside_anomaly() return self._inside == true end
 function Npc:item_in_slot() return self._outfit end
 function Npc:level_vertex_id() return self._vertex or 1 end
+function Npc:direction() return self._dir or H.vec(1, 0, 0) end
+function Npc:mental_state() return self._mental or 0 end
+function Npc:set_mental_state(m) self._mental = m end
+function Npc:set_desired_position() end
+function Npc:set_desired_direction() end
+function Npc:clear_animations() end
+function Npc:path_type() return self._path_type or 0 end
+function Npc:set_path_type(v) self._path_type = v end
+function Npc:set_dest_level_vertex_id(vid) self._dest = vid end
 
 function Npc:add_restrictions(out, inn)
     self._w:record("%s add_restrictions(%s)", self._name, tostring(inn))
@@ -323,6 +332,38 @@ function H.new(opts)
             w.spots[id .. ":" .. kind] = nil
         end,
     }
+
+    w.vertices = { H.vec() }
+    G.level.vertex_position = function(vid) return w.vertices[vid] end
+    G.level.vertex_in_direction = function(vid, dir, dist)
+        local from = w.vertices[vid]
+        w.vertices[#w.vertices + 1] = H.vec(from.x + dir.x * dist, from.y, from.z + dir.z * dist)
+        return #w.vertices
+    end
+
+    G.property_evaluator, G.action_base = {}, {
+        initialize = function() end, execute = function() end, finalize = function() end,
+    }
+    G.property_evaluator_const = function(value) return { const = value } end
+    G.super = function() end
+    G.class = function(name)
+        local cls = {}
+        cls.__index = cls
+        setmetatable(cls, { __call = function(_, ...)
+            local obj = setmetatable({ pre = {}, eff = {} }, cls)
+            obj:__init(...)
+            return obj
+        end })
+        function cls:add_precondition(p) self.pre[p.id] = p.value end
+        function cls:add_effect(p) self.eff[p.id] = p.value end
+        rawset(G, name, cls)
+        return function() end
+    end
+    G.game_object = { level_path = 1 }
+    G.state_mgr = { set_state = function(npc, state) npc._state = state end }
+    G.modules = { stype_stalker = 0 }
+    G.schemes = {}
+    G.LoadScheme = function(file, scheme) G.schemes[scheme] = file end
 
     G.db = { actor = nil, OnlineStalkers = {}, storage = {} }
     G.bind_anomaly_field = { fields_by_names = {} }

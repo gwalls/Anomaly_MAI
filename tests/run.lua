@@ -4,7 +4,7 @@ local H = require("harness")
 H.standalone = false
 
 local suites = {
-    "core", "state", "cache", "markers", "npc", "kill_limit", "damage", "restrictions", "push",
+    "core", "state", "cache", "markers", "npc", "kill_limit", "flee", "damage", "restrictions", "push",
     "avoidance", "deaths", "main", "script_guard", "scenario",
 }
 

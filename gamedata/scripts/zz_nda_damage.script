@@ -16,6 +16,8 @@ local dbg_verbose = zz_nda_core.dbg_verbose
 local npc_state = zz_nda_state.npc_state
 
 local is_always_skip_anomaly = zz_nda_cache.is_always_skip_anomaly
+local is_moving_anomaly = zz_nda_cache.is_moving_anomaly
+local start_flee = zz_nda_flee.start_flee
 local kill_cap_reached = zz_nda_kill_limit.kill_cap_reached
 
 local is_ignore_npc = zz_nda_npc.is_ignore_npc
@@ -184,10 +186,12 @@ function on_anomaly_before_activate(zone, obj, flags)
     
     local contact = describe_contact(zone, obj)
     local ignored = is_always_skip_anomaly(contact.name)
+    local moving = is_moving_anomaly(contact.name, contact.section)
 
     dbg_log("DAMAGE", "[%s] (%s %s) walked into [%s] hp=%s%s",
         obj:name() or "?", contact.rank, contact.state, contact.name, health_text(obj),
-        ignored and " (ignored type, no avoidance)" or "")
+        moving and " (moving)" or ignored and " (ignored type, no avoidance)" or "")
+    if moving and start_flee(obj, zone) then return end
     if ignored then return end
 
     local st = npc_state[obj_id]

@@ -8,7 +8,7 @@ This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which i
 
 - **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank and on whether they are standing, walking, running or fighting. By default, a stalker who is calmly walking or standing always notices.
 - **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout who probes with bolts.
-- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One who can't find a way around eventually runs through.
+- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever they hit runs clear of them.
 - **Damage.** Anomalies can hurt and kill stalkers. Outfit protection counts, and a kill limit prevents mass die-offs.
 - **Healing and looting.** Stalkers don't stop to heal inside an anomaly, or walk into one to loot a corpse.
 

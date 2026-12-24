@@ -85,6 +85,16 @@ nda_always_ignore_anom = {
     "red_zone_mine_thermal_strong_0003",
 }
 
+-- Section patterns of anomalies that travel. A stalker hit by one runs away from it instead of
+-- being routed around it. Anything else NDA sees moving is treated the same way.
+nda_moving_anom = {
+    "zone_mine_ghost",
+    "zone_mine_sphere",
+    "zone_mine_point",
+    "zone_mine_umbra",
+    "fireball_",
+}
+
 -- Gated behind the MCM "Legacy hardcoded ignores" toggle (default on). These are
 -- per-location fields hardcoded when avoidance could not safely route around them.
 -- Test the new pipeline at each site before relying on the toggle being off.

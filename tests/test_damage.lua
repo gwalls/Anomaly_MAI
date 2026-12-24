@@ -134,4 +134,25 @@ do
     t.eq(damage.get_npc_dmg_mult(npc, zone), 0.5, "protection is read live")
 end
 
+do
+    local w = H.new({ settings = { combat_only_damage = false, walking_immunity = false, debug_mode = true } })
+    w:mod("core").update_mcm_cache()
+    local damage, state = w:mod("damage"), w:mod("state").npc_state
+    local ghost = w:anomaly({ id = 1, name = "zone_mine_ghost2797", section = "zone_mine_ghost" })
+    local sphere = w:anomaly({ id = 2, name = "zone_mine_sphere11", section = "zone_mine_sphere" })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(1, 0, 0) })
+    local fighter = w:npc({ id = 11, name = "fighter", pos = vec(1, 0, 0), enemy = {} })
+    local flags = {}
+
+    damage.on_anomaly_before_activate(ghost, npc, flags)
+    t.eq(flags.ret_value, nil, "a ghost still hurts")
+    t.eq(state[10].flee.zone_name, "zone_mine_ghost2797", "and its victim runs")
+    t.eq(state[10].took_damage, nil, "instead of being treated as a normal contact")
+
+    damage.on_anomaly_before_activate(ghost, fighter, {})
+    t.eq(state[11], nil, "nobody runs from a ghost in the middle of a fight")
+    damage.on_anomaly_before_activate(sphere, fighter, {})
+    t.eq(state[11].took_damage, true, "a moving anomaly NDA manages is then a normal contact")
+end
+
 t.done()

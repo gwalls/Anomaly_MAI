@@ -1,5 +1,6 @@
 local pairs = pairs
 local ipairs = ipairs
+local mabs = math.abs
 local type = type
 local tostring = tostring
 local sf = string.find
@@ -142,6 +143,40 @@ function reset_ignore_lists()
     ignored_anomalies_patterns = nil
 end
 
+-- [ Moving Anomalies ]--
+
+-- Meters a zone must shift between two cache rebuilds to count as moving, and the most it may
+-- shift: a longer jump is a zone that was moved elsewhere, not one that travels.
+local MOVE_MIN_DIST = 0.25
+local MOVE_MAX_DIST = 15
+local MOVES_TO_CONFIRM = 2
+
+local tracked_zones = {}
+
+function track_zone_motion(name, pos)
+    local zone = tracked_zones[name]
+    if not zone then
+        tracked_zones[name] = { x = pos.x, z = pos.z, moves = 0 }
+        return
+    end
+    local shift = mabs(pos.x - zone.x) + mabs(pos.z - zone.z)
+    zone.x, zone.z = pos.x, pos.z
+    if shift < MOVE_MIN_DIST or shift > MOVE_MAX_DIST or zone.moves >= MOVES_TO_CONFIRM then return end
+    zone.moves = zone.moves + 1
+    if zone.moves == MOVES_TO_CONFIRM then dbg_log("CACHE", "[%s] is a moving anomaly", name) end
+end
+
+function is_moving_anomaly(name, section)
+    local zone = tracked_zones[name]
+    if zone and zone.moves >= MOVES_TO_CONFIRM then return true end
+    local patterns = zz_nda_anomalies_settings and zz_nda_anomalies_settings.nda_moving_anom or {}
+    for i = 1, #patterns do
+        if sf(section, patterns[i], 1, true) then return true end
+    end
+    return false
+end
+
+
 -- [ Anomaly Cache ]--
 
 function rebuild_anomaly_cache()
@@ -152,6 +187,7 @@ function rebuild_anomaly_cache()
         cache_valid = true
         return
     end
+    if cache_level ~= lvl_name then tracked_zones = {} end
     cache_level = lvl_name
     
     local fields = bind_anomaly_field and bind_anomaly_field.fields_by_names
@@ -183,6 +219,8 @@ function rebuild_anomaly_cache()
                 if se_obj then
                     local anom_name = safe_call(se_obj.name, se_obj)
                     local skip_reason = nil
+                    local zone_pos = anom_name and safe_call(anom_obj.position, anom_obj)
+                    if zone_pos and zone_pos.x and zone_pos.z then track_zone_motion(anom_name, zone_pos) end
 
                     if not anom_name then
                         skip_reason = "no_name"
@@ -193,7 +231,7 @@ function rebuild_anomaly_cache()
                         if not is_active then skip_reason = "zone_disabled" end
 
                         if is_active then
-                            local pos = safe_call(anom_obj.position, anom_obj)
+                            local pos = zone_pos
                             if pos and pos.x and pos.y and pos.z then
                                 local section = safe_call(se_obj.section_name, se_obj) or "unknown"
                                 if retype_anomaly(anom_obj, UNREGISTERED_RESTR) then
