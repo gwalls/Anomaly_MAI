@@ -115,8 +115,9 @@ function nda_periodic_tick()
     begin_tick(cbn)
 
     -- Bubble gate (S2 inspired): when enabled, only NPCs within bubble_radius of the actor interact with
-    -- anomalies (damage on per rules); those outside have anomaly damage forced off and their
-    -- avoidance state cleared. When disabled, every online stalker is treated as inside.
+    -- anomalies (damage on per rules); those outside have anomaly damage forced off,
+    -- and their avoidance state cleared unless restrictions_ignore_radius is on. When disabled, every
+    -- online stalker is treated as inside.
     local bubble_enabled = get_mcm_setting("bubble_enabled", true)
     local bubble_radius = get_mcm_setting("bubble_radius", 150)
     local restrictions_ignore_radius = get_mcm_setting("restrictions_ignore_radius", true)
@@ -140,6 +141,8 @@ function nda_periodic_tick()
                 
                 if within_radius then
                     configure_npc_anomaly_interaction(npc)
+                elseif restrictions_ignore_radius then
+                    safe_call(npc.set_enable_anomalies_damage, npc, false)
                 else
                     -- Outside the interaction bubble: hand the NPC back to engine defaults
                     reset_npc_anomaly_state(npc)

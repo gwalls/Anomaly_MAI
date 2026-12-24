@@ -118,6 +118,10 @@ do
     w.settings.restrictions_ignore_radius = true
     w:advance(2000)
     t.eq(far:in_restrictions(), "zone_far", "routing can ignore the bubble")
+    w:advance(100000)
+    t.eq(w:count("far add_restrictions"), 1, "avoidance outside the bubble is not rebuilt every tick")
+    t.eq(w:count("%[far%] sprinting through"), 1, "a stuck stalker outside the bubble runs through")
+    t.eq(far._damage, false, "and still takes no damage")
 end
 
 do
