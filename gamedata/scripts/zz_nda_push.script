@@ -67,7 +67,8 @@ end
 
 -- Mark one NPC as pushing through: drop restrictions/feel and set state. Doesn't touch the
 -- squad rush flag (set_squad_running's job). `single` = in-contact mode (exits when clear of
--- any damage radius); field mode (stuck) exits only when no anomalies remain nearby.
+-- any damage radius); field mode (stuck) exits when no anomalies remain nearby, or on reaching
+-- a waypoint clear of them.
 function enter_push_through(npc, st, reason, single)
     st.pre_push_run        = (safe_call(npc.movement_type, npc) == move.run)
     st.push_through        = true
@@ -174,14 +175,28 @@ function stuck_since(st, anchor_key, time_key, npc_pos, now)
     return (now - st[time_key]) > get_mcm_setting("npc_stuck_timeout", 40) * 1000
 end
 
+-- True when the NPC has arrived at another waypoint of its patrol path since the last call. An
+-- NPC on a route only a few meters long never makes net progress, but it does keep arriving; one
+-- that is pinned or bouncing off a blocked zone does not.
+function reached_waypoint(npc, st)
+    local storage = db.storage[npc:id()]
+    local mgr = storage and storage.move_mgr
+    local index = mgr and mgr.last_index
+    if index == st.waypoint then return false end
+    st.waypoint = index
+    return index ~= nil
+end
+
 -- Stall test shared by both avoidance branches.
 -- Soft trigger: no STUCK_PROGRESS_DIST of net displacement within stuck_ms (NPC pinned in place)
 -- Hard trigger: in unbroken avoidance for STUCK_HARD_MULT * stuck_ms without getting
 -- STUCK_HARD_PROGRESS_DIST away (NPC pacing a chokepoint keeps re-anchoring the soft timer, so
 -- this is the guaranteed escape; an NPC on a long detour keeps restarting this one)
 -- Both clocks only run while the NPC is travelling: time spent fighting or standing where it
--- means to stand is pushed out of them.
-function avoidance_stalled(npc, st, npc_pos, now, stuck_ms)
+-- means to stand is pushed out of them. Arriving at a waypoint restarts both.
+function avoidance_stalled(npc, st, npc_pos, now, stuck_ms, arrived)
+    if arrived then st.restrict_start, st.avoid_since = nil, nil end
+
     local last_tick = st.stall_tick
     st.stall_tick = now
     if last_tick and not is_travelling(npc) then

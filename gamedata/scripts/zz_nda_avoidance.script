@@ -49,6 +49,7 @@ local reset_avoidance_state = zz_nda_push.reset_avoidance_state
 local request_push_through = zz_nda_push.request_push_through
 local stuck_since = zz_nda_push.stuck_since
 local avoidance_stalled = zz_nda_push.avoidance_stalled
+local reached_waypoint = zz_nda_push.reached_waypoint
 
 
 -- Max concurrent anomaly restrictions per NPC. Keep this high. The cap is a ceiling, not a
@@ -189,6 +190,8 @@ function update_npc_restrictions(npc, detection_radius)
         return
     end
 
+    local arrived = reached_waypoint(npc, st)
+
     -- Push-through: NPC has committed to crossing (restrictions/feel already dropped). Re-
     -- assert the rush flag each tick since a squadmate exiting push_through clears it.
     if wounded and st.push_through then
@@ -196,11 +199,14 @@ function update_npc_restrictions(npc, detection_radius)
         dbg_log("PUSH_THROUGH", "[%s] wounded -> sprint cancelled", npc:name() or "?")
     end
     if st.push_through then
-        if st.push_through_single and not is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, ZONE_CLEAR_MARGIN) then
-            -- Single mode, clear of the damage AoE: end push_through and fall through to
-            -- normal detection so restrictions can re-engage on any other nearby anomalies.
+        if (st.push_through_single or arrived)
+           and not is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, ZONE_CLEAR_MARGIN) then
+            -- Clear of the damage AoE, and either in single mode or arrived where it was going:
+            -- end push_through and fall through to normal detection so restrictions can
+            -- re-engage on any other nearby anomalies.
+            local reason = st.push_through_single and "out of damage AoE" or "reached waypoint"
             exit_push_through(npc, st)
-            dbg_log("PUSH_THROUGH", "[%s] cleared (out of damage AoE)", npc:name() or "?")
+            dbg_log("PUSH_THROUGH", "[%s] cleared (%s)", npc:name() or "?", reason)
             -- fall through to normal detection/restriction logic
         else
             -- Still committed: keep restrictions/feel off and run. Direct set_movement_type
@@ -476,7 +482,7 @@ function update_npc_restrictions(npc, detection_radius)
 
         -- Stuck routing around the field? Give up and sprint through.
         local stuck_ms = get_mcm_setting("npc_stuck_timeout", 40) * 1000
-        if avoidance_stalled(npc, st, npc_pos, current_time, stuck_ms) then
+        if avoidance_stalled(npc, st, npc_pos, current_time, stuck_ms, arrived) then
             if is_debug_enabled() then
                 dbg_log("PUSH_THROUGH", "[%s] stalled: %ds without progress, %ds in avoidance %s feel=%s %s",
                     npc:name() or "?", mfloor((current_time - st.restrict_start) / 1000),

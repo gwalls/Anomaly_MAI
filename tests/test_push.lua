@@ -159,4 +159,32 @@ do
     t.eq(st.walked, 8, "distance is tracked while sprinting too")
 end
 
+do
+    local w, push, npc = setup()
+    local st = {}
+    t.eq(push.reached_waypoint(npc, st), false, "an NPC with no storage has no waypoint")
+    local mgr = {}
+    w.G.db.storage[10] = { active_scheme = "walker", move_mgr = mgr }
+    t.eq(push.reached_waypoint(npc, st), false, "nothing reached before the first waypoint")
+    mgr.last_index = 0
+    t.eq(push.reached_waypoint(npc, st), true, "arriving at a waypoint counts")
+    t.eq(push.reached_waypoint(npc, st), false, "but only once")
+    mgr.last_index = 1
+    t.eq(push.reached_waypoint(npc, st), true, "the next waypoint counts again")
+    mgr.last_index = nil
+    t.eq(push.reached_waypoint(npc, st), false, "a new path is not an arrival")
+    mgr.last_index = 1
+    t.eq(push.reached_waypoint(npc, st), true, "the same index on a new path is")
+end
+
+do
+    local w, push, npc = setup()
+    local st, stalled = {}, false
+    for now = 0, 200000, 2000 do
+        stalled = stalled or push.avoidance_stalled(npc, st, vec(0, 0, 0), now, 40000, now % 10000 == 0)
+    end
+    t.eq(stalled, false, "arriving at waypoints holds off both clocks")
+    t.eq(push.avoidance_stalled(npc, st, vec(0, 0, 0), 242000, 40000, false), true, "and they run again once it stops arriving")
+end
+
 t.done()

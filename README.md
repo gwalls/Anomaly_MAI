@@ -67,7 +67,6 @@ The [modded exes](https://github.com/themrdemonized/xray-monolith) are recommend
 
 ## Known issues
 
-- A stalker whose patrol is only a few metres long, next to an anomaly, can be mistaken for being stuck. They then jog back and forth at their post and stop avoiding anomalies until none are nearby.
 - Stalkers using camp, camper or smart cover behaviour, or looting a corpse, can be slower to react to an anomaly than those on patrol.
 - Some anomalies can't be blocked in pathfinding because their shape doesn't cover any walkable ground the AI knows about. Stalkers rely on bolts and backing out there.
 

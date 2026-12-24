@@ -202,4 +202,51 @@ do
     t.eq(w:count("zone=%[zone_near%] dist=%?"), 1, "distance is unknown for a zone that is not cached")
 end
 
+do
+    local function pace(arrives)
+        local w, avoid, state = setup({ npc_stuck_timeout = 10 })
+        local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master", scheme = "walker" })
+        local mgr = { last_index = 0 }
+        w.G.db.storage[10].move_mgr = mgr
+        for i = 1, 40 do
+            npc._pos = vec((i % 4 < 2) and 0 or 4, 0, 0)
+            if arrives and i % 2 == 0 then mgr.last_index = 1 - mgr.last_index end
+            avoid.update_npc_restrictions(npc, 30)
+            w:advance(2000)
+        end
+        return w, npc, state[10]
+    end
+    local w, npc, st = pace(true)
+    t.eq(w:count("stalled:"), 0, "an NPC pacing a short patrol is not stuck")
+    t.eq(npc._move, MOVE.walk, "and keeps walking")
+    t.eq(npc:in_restrictions(), "zone_near", "and keeps avoiding")
+    w, npc, st = pace(false)
+    t.eq(w:count("stalled:"), 1, "one moving the same way without arriving anywhere is")
+    t.eq(st.push_through, true, "and sprints")
+end
+
+do
+    local w, avoid, state = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master", scheme = "walker" })
+    local mgr = { last_index = 0 }
+    w.G.db.storage[10].move_mgr = mgr
+    local push = w:mod("push")
+    avoid.update_npc_restrictions(npc, 30)
+    push.enter_push_through(npc, state[10], "test", false)
+    push.set_squad_running(npc)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, true, "a field sprint goes on between waypoints")
+    npc._pos = vec(10, 0, 0)
+    mgr.last_index = 1
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, true, "a waypoint inside an anomaly does not end it")
+    npc._pos = vec(0, 0, 0)
+    mgr.last_index = 2
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].push_through, nil, "a waypoint clear of anomalies does")
+    t.eq(w:count("cleared %(reached waypoint%)"), 1, "and the log says why")
+    t.eq(npc._move, MOVE.walk, "the NPC walks again")
+    t.eq(npc:in_restrictions(), "zone_near", "and avoids again")
+end
+
 t.done()
