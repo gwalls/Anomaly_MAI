@@ -84,7 +84,7 @@ local defaults = {
     kill_cap_rank_master = 0,
     kill_cap_rank_legend = 0,
 
-    -- community exclusions (defaults match the previously hardcoded npc_settings tables)
+    -- faction exclusions (defaults match the previously hardcoded npc_settings tables)
     greh_ignore_damage = true,
     greh_ignore_restrictions = true,
     monolith_ignore_damage = true,

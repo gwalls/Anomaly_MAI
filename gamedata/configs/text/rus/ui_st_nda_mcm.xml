@@ -30,7 +30,7 @@
         <text>Presets</text>
     </string>
     <string id="ui_mcm_nda_preset_note">
-        <text>A preset sets every option on the Detection, Damage and Community pages at once. General and Debug are left alone. Press a preset button, then Apply. Conservative is what a fresh install uses.</text>
+        <text>A preset sets every option on the Detection, Damage and Faction Exclusions pages at once. General and Debug are left alone. Press a preset button, then Apply. Conservative is what a fresh install uses.</text>
     </string>
     <string id="ui_mcm_nda_preset_conservative">
         <text>Conservative preset</text>
@@ -504,10 +504,10 @@
         <text>Some base-game anomaly fields are spawned as global "avoid" zones (restrictor_type 2) that the engine forces EVERY NPC to route around, regardless of damage settings. In single-corridor spots (e.g. the Cordon railway tunnel, lined with witches-galantine zones) there is no path around, so NPCs get permanently stuck at the entrance even with no damage. This clears that engine wall so NDA's own avoidance + sprint-through manages the field instead. While this is on, NDA also switches off the modded exes' own script that turns anomalies into such walls whenever a mutant is nearby. Does NOT change anomaly damage to the player. Default: ON</text>
     </string>
 
-    <!-- ### Community Exclusions ### -->
+    <!-- ### Faction Exclusions ### -->
 
     <string id="ui_mcm_nda_community_excl_title">
-        <text>Community Exclusions</text>
+        <text>Faction Exclusions</text>
     </string>
 
     <string id="ui_mcm_nda_greh_ignore_damage">
