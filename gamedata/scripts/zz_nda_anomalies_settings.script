@@ -60,10 +60,7 @@ nda_always_ignore_anom = {
     "zorius_atp_balls_smart_terrain_",
     "zone_mine_field_soc",
     "zone_mine_ghost",
-    "zone_mine_net",
-    "zone_mine_cdf",
     "zone_mine_point",
-    "zone_mine_sloth",
     "zone_mine_umbra",
     "agr_torrid_zone",
     "yan_tunnel_zone_zhar",  -- bugged anomaly without radius

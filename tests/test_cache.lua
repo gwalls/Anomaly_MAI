@@ -59,6 +59,10 @@ do
     local w, cache = world()
     t.eq(cache.is_always_skip_anomaly("esc_zone_burning_fuzz_0000"), true, "burning fuzz is ignored")
     t.eq(cache.is_always_skip_anomaly("zone_mine_electric_weak_02"), false, "a mine is not ignored")
+    for _, name in ipairs({ "zone_mine_net44802", "zone_mine_cdf1", "zone_mine_sloth1" }) do
+        t.eq(cache.is_always_skip_anomaly(name), false, name .. " is not ignored")
+    end
+    t.eq(cache.is_always_skip_anomaly("zone_mine_ghost2797"), true, "a ghost is not routed around")
     t.eq(cache.is_always_skip_anomaly(nil), true, "a zone with no name is skipped")
     local legacy = w.G.zz_nda_anomalies_settings.nda_legacy_ignore_anom[1]
     t.eq(cache.is_always_skip_anomaly(legacy), true, "legacy entries are ignored by default")
