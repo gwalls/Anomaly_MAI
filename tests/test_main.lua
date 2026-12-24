@@ -28,7 +28,7 @@ do
     t.ok(main.is_debug_enabled == w:mod("core").is_debug_enabled, "is_debug_enabled is still on main")
     t.ok(main.surge_started == w:mod("core").surge_started, "surge_started is still on main")
     t.ok(main.get_rank_miss_chance == w:mod("npc").get_rank_miss_chance, "get_rank_miss_chance is still on main")
-    t.ok(main.get_npc_dmg_mult == w:mod("damage").get_npc_dmg_mult, "get_npc_dmg_mult is still on main")
+    t.ok(main.get_npc_anomaly_damage == w:mod("damage").get_npc_anomaly_damage, "get_npc_anomaly_damage is on main")
     t.ok(main.is_position_in_anomaly == w:mod("cache").is_position_in_anomaly, "is_position_in_anomaly is still on main")
     t.ok(main.show_debug_anomaly_markers == w:mod("markers").show_debug_anomaly_markers, "marker functions are still on main")
 end

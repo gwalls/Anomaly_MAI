@@ -139,7 +139,8 @@ function Npc:has_info(info) return self._info[info] == true end
 function Npc:in_restrictions() return table.concat(self._restr, ",") end
 function Npc:accessible() return self._accessible ~= false end
 function Npc:inside_anomaly() return self._inside == true end
-function Npc:item_in_slot() return self._outfit end
+function Npc:item_in_slot(slot) return self._worn and self._worn[slot] end
+function Npc:get_visual_name() return self._visual or "actors\\stalker_test\\stalker_test" end
 function Npc:level_vertex_id() return self._vertex or 1 end
 function Npc:direction() return self._dir or H.vec(1, 0, 0) end
 function Npc:mental_state() return self._mental or 0 end
@@ -380,6 +381,14 @@ function H.new(opts)
         if v == nil then return default end
         return v
     end
+    w.outfits, w.sections, w.difficulty = {}, {}, 1
+    G.hit = { burn = 0, shock = 1, chemical_burn = 2, radiation = 3, telepatic = 4, strike = 5, light_burn = 11 }
+    G.ini_sys = { section_exist = function(_, section) return w.sections[section] ~= false end }
+    G.level.get_game_difficulty = function() return w.difficulty end
+    G.death_manager = { get_outfit_by_visual = function(visual)
+        assert(type(visual) == "string", "get_outfit_by_visual needs a string")
+        return w.outfits[visual]
+    end }
     G.exec_console_cmd = function(cmd) w:record("exec_console_cmd(%s)", tostring(cmd)) end
 
     G.surge_manager = {

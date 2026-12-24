@@ -98,41 +98,6 @@ do
     t.eq(flags.ret_value, nil, "nothing happens while the mod is off")
 end
 
-do
-    local w = H.new()
-    local damage = w:mod("damage")
-    local zone = w:anomaly({ id = 1, name = "z", section = "zone_mine_electric_weak" })
-    local odd = w:anomaly({ id = 2, name = "o", section = "zone_something_else" })
-    local npc = w:npc({ id = 10 })
-    npc._outfit = { section = function() return "exo" end }
-    w.params["exo|shock_protection"] = 0.25
-
-    t.eq(damage.get_anomaly_protection_type("zone_mine_electric_weak"), "shock_protection", "electric maps to shock")
-    t.eq(damage.get_anomaly_protection_type("zone_mine_gravitational_weak"), "strike_protection", "gravity maps to strike")
-    t.eq(damage.get_anomaly_protection_type("zone_something_else"), nil, "unknown sections map to nothing")
-    t.eq(damage.get_npc_outfit_protection(npc, "shock_protection"), 0.25, "protection is read from the outfit")
-    t.eq(damage.get_npc_dmg_mult(npc, zone), 0.75, "damage is scaled by protection")
-    t.eq(damage.get_npc_dmg_mult(npc, odd), 1.0, "no scaling for an unknown anomaly type")
-    t.eq(damage.get_npc_dmg_mult(npc, nil), 1.0, "no scaling with no anomaly")
-
-    local shit = { draftsman = zone, power = 1.0 }
-    damage.on_npc_before_hit(npc, shit, 0, {})
-    t.eq(shit.power, 0.75, "an anomaly hit is scaled")
-    shit = { draftsman = w:npc({ id = 20 }), power = 1.0 }
-    shit.draftsman.is_anomaly = function() return false end
-    damage.on_npc_before_hit(npc, shit, 0, {})
-    t.eq(shit.power, 1.0, "a hit from a stalker is left alone")
-
-    w.settings.enable_armor_damage_mult = false
-    shit = { draftsman = zone, power = 1.0 }
-    damage.on_npc_before_hit(npc, shit, 0, {})
-    t.eq(shit.power, 1.0, "no scaling when the option is off")
-    w.settings.enable_armor_damage_mult = true
-
-    w.params["exo|shock_protection"] = 0.5
-    damage.reset_protection_cache()
-    t.eq(damage.get_npc_dmg_mult(npc, zone), 0.5, "protection is read live")
-end
 
 do
     local w = H.new({ settings = { combat_only_damage = false, walking_immunity = false, debug_mode = true } })
@@ -153,6 +118,101 @@ do
     t.eq(state[11], nil, "nobody runs from a ghost in the middle of a fight")
     damage.on_anomaly_before_activate(sphere, fighter, {})
     t.eq(state[11].took_damage, true, "a moving anomaly NDA manages is then a normal contact")
+end
+
+local function near(a, b) return math.abs(a - b) < 1e-9 end
+
+local function armored()
+    local w = H.new({ settings = { debug_mode = true } })
+    w:mod("core").update_mcm_cache()
+    w.outfits.stalker_suit = { "suit", "helm" }
+    w.outfits.stalker_hood = { "helm", "helm2" }
+    w.outfits.stalker_gone = { "removed_suit" }
+    w.sections.removed_suit = false
+    w.params["helm|kind"], w.params["helm2|kind"] = "o_helmet", "o_helmet"
+    local function npc(id, visual)
+        local n = w:npc({ id = id, name = visual })
+        n._visual = "actors\\stalker_neutral\\" .. visual
+        return n
+    end
+    return w, w:mod("damage"), npc, w.G.hit
+end
+
+do
+    local w, damage, npc, hit = armored()
+    w.params["suit|shock_protection"], w.params["helm|shock_protection"] = 2.0, 0.5
+    w.params["suit|strike_protection"] = 0.3
+    w.params["actor_immunities_gd_stalker|shock_immunity"] = 1.2
+    w.params["actor_immunities_gd_master|shock_immunity"] = 2
+    local suit = npc(10, "stalker_suit")
+
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 0.75), 0.6), "base game: a tenth of the shock protection comes off, then the difficulty applies")
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.strike, 0.5), 0.2), "impact protection comes off in full")
+    t.eq(damage.get_npc_anomaly_damage(suit, hit.strike, 0.2), 0, "a hit weaker than the armor does nothing, as for the player")
+    t.eq(damage.get_npc_anomaly_damage(suit, hit.radiation, 0.4), 0.4, "radiation is left alone")
+    w.difficulty = 3
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 0.75), 1.0), "a higher difficulty hurts stalkers more too")
+    t.eq(w:count("%[ARMOR%].*in %[suit %+ helm%] took a shock hit of 0.75"), 2, "the log names what it wears")
+end
+
+do
+    local w, damage, npc, hit = armored()
+    local percent = { ["suit|1"] = 20, ["helm|1"] = 10, ["suit|5"] = 60, ["helm|5"] = 20, ["suit|11"] = 12 }
+    local calls = 0
+    w.G.grok_actor_damage_balancer = {
+        game_num = 2,
+        get_outfit_value = function(obj, section, hit_type)
+            assert(obj == nil)
+            calls = calls + 1
+            return percent[section .. "|" .. hit_type] or 0
+        end,
+    }
+    local suit, bare, hood, gone = npc(10, "stalker_suit"), npc(11, "stalker_bare"), npc(12, "stalker_hood"), npc(13, "stalker_gone")
+
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 1), 0.7 * 0.8), "GAMMA: outfit and helmet percentages add up, then the difficulty applies")
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.strike, 1), 0.35 * 0.8), "protection stops at the player's 65 percent")
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.light_burn, 1), 0.88 * 0.8), "light burns count as burns")
+    t.ok(near(damage.get_npc_anomaly_damage(bare, hit.shock, 1), 0.8), "no outfit, no protection")
+    t.ok(near(damage.get_npc_anomaly_damage(hood, hit.shock, 1), 0.9 * 0.8), "only the first of two helmets counts")
+    t.ok(near(damage.get_npc_anomaly_damage(gone, hit.shock, 1), 0.8), "an outfit missing from the configs is skipped")
+    local before = calls
+    damage.get_npc_anomaly_damage(suit, hit.shock, 1)
+    t.eq(calls, before, "protection is looked up once per item and damage type")
+
+    suit._worn = { [7] = {} }
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 1), 0.8), "armor really worn is left to the engine")
+    suit._worn = { [12] = {} }
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 1), 0.8), "a real helmet too")
+    suit._worn = nil
+
+    w.G.grok_actor_damage_balancer.game_num = nil
+    t.ok(near(damage.get_npc_anomaly_damage(bare, hit.shock, 1), 1), "an unknown difficulty changes nothing")
+    w.G.grok_actor_damage_balancer.game_num = 2
+
+    w.G.death_manager = nil
+    damage.reset_protection_cache()
+    t.ok(near(damage.get_npc_anomaly_damage(suit, hit.shock, 1), 0.8), "nothing breaks without the game's outfit table")
+end
+
+do
+    local w, damage, npc, hit = armored()
+    w.params["suit|strike_protection"] = 0.25
+    local suit = npc(10, "stalker_suit")
+    local zone = w:anomaly({ id = 1, name = "z", section = "zone_something_new" })
+    local shit = { draftsman = zone, power = 1, type = hit.strike }
+    damage.on_npc_before_hit(suit, shit, 0, {})
+    t.eq(shit.power, 0.75, "an anomaly hit is reduced by its damage type, whatever the anomaly is called")
+
+    shit = { draftsman = w:npc({ id = 20 }), power = 1, type = hit.strike }
+    shit.draftsman.is_anomaly = function() return false end
+    damage.on_npc_before_hit(suit, shit, 0, {})
+    t.eq(shit.power, 1, "a hit from a stalker is left alone")
+
+    w.settings.enable_armor_damage_mult = false
+    w:mod("core").update_mcm_cache()
+    shit = { draftsman = zone, power = 1, type = hit.strike }
+    damage.on_npc_before_hit(suit, shit, 0, {})
+    t.eq(shit.power, 1, "nothing changes when the option is off")
 end
 
 t.done()

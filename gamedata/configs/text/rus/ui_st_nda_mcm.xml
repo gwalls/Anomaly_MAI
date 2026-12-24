@@ -179,7 +179,7 @@
         <text>Outfit Protection</text>
     </string>
     <string id="ui_mcm_nda_enable_armor_damage_mult_desc">
-        <text>Apply damage reduction based on NPC outfit. Reads protection values from outfit configs (burn, shock, chemical, etc).</text>
+        <text>Stalkers take the anomaly damage you would take in the same outfit and helmet, including your difficulty setting. Artefacts, drugs and wear are not counted.</text>
     </string>
     
     <string id="ui_mcm_nda_immune_zero_miss_chance">
