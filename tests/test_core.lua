@@ -29,7 +29,7 @@ t.eq(core.is_valid_stalker(actor), false, "actor is not a valid stalker")
 
 alive._pos = H.vec(1, 2, 3)
 local copy = core.get_position_copy(alive)
-t.ok(copy ~= alive._pos and copy.x == 1 and copy.y == 2 and copy.z == 3, "position is copied")
+t.ok(not rawequal(copy, alive._pos) and copy.x == 1 and copy.y == 2 and copy.z == 3, "position is copied")
 t.eq(core.get_position_copy(nil), nil, "no position for nil")
 
 t.eq(core.get_mcm_setting("missing", 42), 42, "default when the option is unset")

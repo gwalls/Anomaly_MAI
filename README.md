@@ -8,11 +8,85 @@ This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which i
 
 - **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank and on whether they are standing, walking, running or fighting. By default, a stalker who is calmly walking or standing always notices.
 - **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout who probes with bolts.
-- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever they hit runs clear of them.
+- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever they hit runs clear of them and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
 - **Damage.** Anomalies can hurt and kill stalkers. Outfits and helmets protect stalkers as well as they would protect you, higher ranks shrug off a little more, and a kill limit prevents mass die-offs.
+- **Campfires.** New dynamic anomalies aren't placed on top of campfires. This works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either.
 - **Healing and looting.** Stalkers don't stop to heal inside an anomaly, or walk into one to loot a corpse.
 
 Mutants are not affected. Avoidance is switched off in underground labs and a few very small levels.
+
+## How stalkers decide
+
+The first chart runs about every 2 seconds for every active stalker. A touch can interrupt it at any point.
+
+### Near an anomaly
+
+```mermaid
+flowchart TD
+    start(["Within 30 m of an anomaly"]) --> avoids{{"Do they avoid anomalies at all?"}}
+    avoids -- No --> normal["Carry on as normal"]
+    avoids -- Yes --> notices{{"Do they notice it?<br/>One roll, by rank and movement.<br/>If a squadmate knows, they know."}}
+    notices -- No --> unaware["Unaware for up to a minute"]
+    notices -- Yes --> around["Walk around it.<br/>The squad scout throws bolts."]
+    around --> stuck{{"No progress for 40 seconds?"}}
+    stuck -- No --> start
+    stuck -- Yes --> sprint["Sprint straight through<br/>until they arrive or stop"]
+    sprint --> start
+```
+
+### Touched by an anomaly
+
+```mermaid
+flowchart TD
+    touch(["Touched by an anomaly"]) --> hurts{{"Can it hurt them right now?"}}
+    hurts -- No --> nothing["Nothing happens"]
+    hurts -- Yes --> moves{{"Does this anomaly move?"}}
+    moves -- Yes --> next(["See the next chart"])
+    moves -- No --> out["Drop everything, back out<br/>and remember it"]
+    still{{"Still being hit after 6 seconds?"}}
+    still -- No --> avoid["Avoid it from now on"]
+    still -- Yes --> clear["Sprint until clear of it"]
+    out --> patrol{{"On patrol, and still being hit<br/>after about 4 seconds?"}}
+    patrol -- Yes --> spot["Run to a spot<br/>well clear of it"]
+    patrol -- No --> still
+```
+
+With the default settings an anomaly can only hurt someone who is fighting, is within 150 m of you, and isn't protected by the kill limit. The Sandbox preset removes all three conditions.
+
+### Touched by one that moves
+
+```mermaid
+flowchart TD
+    touch(["Touched by a ghost, fireball or similar"]) --> doing{{"What are they doing here?"}}
+    doing -- Fighting --> fight["Run, if it can hurt them"]
+    doing -- Passing through --> pass["Run, if it can hurt them,<br/>up to 3 times a minute"]
+    doing -- Working at this camp --> camp["Run, as often as needed"]
+    fight --> spot{{"Is there a spot away from<br/>every moving anomaly?"}}
+    pass --> spot
+    camp --> spot
+    spot -- Yes --> run["Run there"]
+    spot -- No --> slip{{"Room to slip past, and<br/>do they pass the detection roll?"}}
+    slip -- Yes --> past["Slip past, and turn back<br/>if it closes in"]
+    slip -- No --> stay["Fight on or walk on.<br/>Campers stay and retry."]
+    run --> done["12 m clear, or out of time"]
+    past --> done
+    done --> home{{"Is their camp here?"}}
+    home -- No --> back["Back to the fight or the journey"]
+    home -- Yes --> wait["Wait nearby and watch it"]
+    stay -- Campers --> wait
+    wait -- Comes within 8 m --> spot
+    wait -- Moves 20 m away --> return["Back to camp"]
+```
+
+Ghosts, fireballs and other burst anomalies only hurt stalkers within about 100 m of you. Further away, only stalkers at a camp move out of their way.
+
+### Who does it differently
+
+- **Wounded** stalkers are never told to run or sprint.
+- **Campers, sleepers and anyone at a fixed post** don't look for a way around, but still get out if touched.
+- **Zombified** don't avoid anomalies or back out. If the hits continue, they sprint.
+- **Monolith** avoid anomalies but aren't hurt by them. **Sin** ignore them and aren't hurt.
+- **Companions, task targets and key characters** are left alone and aren't hurt.
 
 ## How this differs from Priler's NDA
 
@@ -24,7 +98,7 @@ The damage rules, kill limits, heal and loot guards and most of the settings are
 |---|---|---|
 | A stalker is hit by an anomaly | Sprints straight away, in whatever direction they were going | Backs out first, and only sprints if the hits continue |
 | A guard or camper is hit by an anomaly | Stays at their post | Gets out |
-| A stalker on patrol is hit by an anomaly | Can keep following the route through it | Leaves the route and backs out |
+| A stalker on patrol is hit by an anomaly | Can keep following the route through it | Leaves the route and backs out, and runs well clear if the route keeps leading back in |
 | A stalker fails to notice an anomaly | Gets another chance about every 2 seconds | Stays unaware of it for up to a minute, unless they get hit or a squadmate notices it |
 | One squad member notices an anomaly | Only that stalker avoids it | The whole squad avoids it |
 | Bolt throwing | Any stalker, but only where anomalies are sparse | The squad's scout and anyone who was just hit, in dense fields too |
@@ -39,6 +113,7 @@ Overall, stalkers make more believable mistakes and are better at surviving them
 - **Presets.** *Conservative* is the default. *Sandbox* makes anomalies dangerous at all times, with no kill limit and no distance limit around the player.
 - **Shared Squad Memory**, on by default, can be turned off.
 - **Stay Active During Emissions**, off by default. When it's off, the mod pauses during emissions and psi storms, as in v3.0.
+- **Keep Anomalies Off Campfires**, on by default. Anomalies already on a map stay until you come back to it after an emission.
 - The menu is grouped into Detection and Damage pages. Settings you saved in v3.0 carry over.
 
 These defaults changed:

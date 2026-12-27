@@ -5,6 +5,7 @@ local EXCLUDED_SCHEMES = {
 local installed = false
 local binding_npc = nil
 local guarded = 0
+local common_calls = 0
 
 local function get_setting(key, default)
     if zz_nda_mcm and zz_nda_mcm.get_config then
@@ -38,6 +39,38 @@ local function add_guard(npc, scheme, action)
     end
 end
 
+local function add_flee_preconditions(action)
+    if zz_nda_flee then zz_nda_flee.npc_add_precondition(action) end
+end
+
+local function guard_temp_action(module, scheme, yields_to_flee)
+    if not (module and module.add_to_binder) then return end
+    local orig = module.add_to_binder
+    module.add_to_binder = function(npc, char_ini, scheme_name, section, st, temp)
+        local before = common_calls
+        orig(npc, char_ini, scheme_name, section, st, temp)
+        local action = temp and temp.action
+        if not action or common_calls ~= before then return end
+        if yields_to_flee then add_flee_preconditions(action) end
+        if should_guard(npc, scheme) then add_guard(npc, scheme, action) end
+    end
+end
+
+local function guard_stored_actions(module, scheme)
+    if not (module and module.add_to_binder) then return end
+    local orig = module.add_to_binder
+    module.add_to_binder = function(npc, char_ini, scheme_name, section, st, ...)
+        local before = common_calls
+        orig(npc, char_ini, scheme_name, section, st, ...)
+        if common_calls ~= before or not (st and st.actions) then return end
+        local guard = should_guard(npc, scheme)
+        for action in pairs(st.actions) do
+            add_flee_preconditions(action)
+            if guard then add_guard(npc, scheme, action) end
+        end
+    end
+end
+
 local function install()
     if installed then return end
     if not (stalker_ids and stalker_ids.property_anomaly and world_property) then
@@ -62,21 +95,18 @@ local function install()
     local orig_precondition = modules.add_common_precondition
     modules.add_common_precondition = function(scheme, action)
         orig_precondition(scheme, action)
+        common_calls = common_calls + 1
         local npc = binding_npc
         if not action or not should_guard(npc, scheme) then return end
         add_guard(npc, scheme, action)
     end
 
-    if xr_help_wounded and xr_help_wounded.add_to_binder then
-        local orig_help = xr_help_wounded.add_to_binder
-        xr_help_wounded.add_to_binder = function(npc, char_ini, scheme, section, st, temp)
-            orig_help(npc, char_ini, scheme, section, st, temp)
-            local action = temp and temp.action
-            if action and should_guard(npc, "help_wounded") then
-                add_guard(npc, "help_wounded", action)
-            end
-        end
-    end
+    guard_temp_action(xr_help_wounded, "help_wounded")
+    guard_temp_action(axr_turn_on_campfire, "turn_on_campfire")
+    guard_temp_action(ap_ext_flavor, "ap_flavor", true)
+    guard_temp_action(xagna_scheme_pda_idle, "xagna_pda_idle", true)
+    guard_stored_actions(xr_campfire_point, "campfire_point")
+    guard_stored_actions(xr_camper, "camper")
 
     installed = true
     printf("[NDA][SCRIPT_GUARD] Scripted-action anomaly guard installed")

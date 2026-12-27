@@ -17,6 +17,7 @@ end
 
 local Vec = {}
 Vec.__index = Vec
+Vec.__eq = function() error("No such operator [__eq] defined in class [vector]", 2) end
 
 function Vec:set(x, y, z)
     if type(x) == "table" then
@@ -43,6 +44,7 @@ local IDS = {
     action_alife_planner = 2, action_combat_planner = 3, action_danger_planner = 4,
     action_gather_items = 5, action_death_planner = 6, action_anomaly_planner = 7,
     detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40, property_alive = 41,
+    property_enemy = 42, property_danger = 43,
 }
 H.ids = IDS
 
@@ -362,6 +364,9 @@ function H.new(opts)
     end
     G.game_object = { level_path = 1 }
     G.state_mgr = { set_state = function(npc, state) npc._state = state end }
+    G.state_lib = { states = {
+        idle = {}, guard = { movement = MOVE.stand }, patrol = { movement = MOVE.walk }, rush = { movement = MOVE.run },
+    } }
     G.modules = { stype_stalker = 0 }
     G.schemes = {}
     G.LoadScheme = function(file, scheme) G.schemes[scheme] = file end
@@ -475,7 +480,7 @@ function H.suite(name)
     end
 
     function t.eq(got, want, label)
-        note(got == want, label, sformat("got %s, want %s", tostring(got), tostring(want)))
+        note(rawequal(got, want), label, sformat("got %s, want %s", tostring(got), tostring(want)))
     end
 
     function t.done()

@@ -148,6 +148,30 @@ do
 end
 
 do
+    local w, main, npc = setup()
+    w:npc({ id = 11, name = "other", pos = vec(50, 0, 0), rank = "master" })
+    w:fire("on_game_load")
+    w:advance(2000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=2"), 1, "the first tick logs how many stalkers are around")
+    w:advance(56000)
+    t.eq(w:count("%[POPULATION%]"), 1, "and stays quiet for a minute")
+    w.G.db.OnlineStalkers[11] = nil
+    w:npc({ id = 12, name = "third", pos = vec(50, 0, 0), rank = "master" })
+    w:npc({ id = 13, name = "corpse", pos = vec(50, 0, 0), rank = "master" }).alive = function() return false end
+    w:advance(4000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=3"), 1, "stalkers who left still count as seen, corpses don't")
+    w:clear_log()
+    w:fire("on_game_load")
+    w:advance(2000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=2"), 1, "a load starts the count again")
+    w.settings.debug_mode = false
+    w:fire("on_option_change")
+    w:clear_log()
+    w:advance(120000)
+    t.eq(w:count("%[POPULATION%]"), 0, "nothing is logged with debug mode off")
+end
+
+do
     local w, main = setup()
     w:fire("on_game_load")
     w.G.db.OnlineStalkers[99] = setmetatable({}, { __index = function() error("broken object") end })

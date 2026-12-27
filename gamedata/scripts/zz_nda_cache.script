@@ -152,6 +152,7 @@ local MOVE_MAX_DIST = 15
 local MOVES_TO_CONFIRM = 2
 
 local tracked_zones = {}
+local moving_zones = {}
 
 function track_zone_motion(name, pos)
     local zone = tracked_zones[name]
@@ -176,11 +177,22 @@ function is_moving_anomaly(name, section)
     return false
 end
 
+function get_moving_zones()
+    ensure_cache()
+    local found = {}
+    for i = 1, #moving_zones do
+        local zone = level.object_by_id(moving_zones[i].id)
+        if zone and safe_call(zone.name, zone) == moving_zones[i].name then found[#found + 1] = zone end
+    end
+    return found
+end
+
 
 -- [ Anomaly Cache ]--
 
 function rebuild_anomaly_cache()
     for i = #anomaly_cache, 1, -1 do anomaly_cache[i] = nil end
+    moving_zones = {}
     
     local lvl_name = level.name()
     if not lvl_name then
@@ -220,7 +232,13 @@ function rebuild_anomaly_cache()
                     local anom_name = safe_call(se_obj.name, se_obj)
                     local skip_reason = nil
                     local zone_pos = anom_name and safe_call(anom_obj.position, anom_obj)
-                    if zone_pos and zone_pos.x and zone_pos.z then track_zone_motion(anom_name, zone_pos) end
+                    if zone_pos and zone_pos.x and zone_pos.z then
+                        track_zone_motion(anom_name, zone_pos)
+                        local zone_section = safe_call(se_obj.section_name, se_obj) or "unknown"
+                        if is_moving_anomaly(anom_name, zone_section) and is_anomaly_zone_enabled(anom_obj) then
+                            tinsert(moving_zones, { id = anom_id, name = anom_name })
+                        end
+                    end
 
                     if not anom_name then
                         skip_reason = "no_name"

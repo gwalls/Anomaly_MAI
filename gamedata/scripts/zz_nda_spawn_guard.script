@@ -1,0 +1,91 @@
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local dbg_log = zz_nda_core.dbg_log
+
+local STILL_MARGIN = 5
+local MOVING_DISTANCE = 15
+local DEFAULT_RADIUS = 3
+local MAX_TRIES = 12
+local CAMPFIRE_CACHE_MS = 30000
+
+local installed = false
+local campfires, campfires_level, campfires_at = nil, nil, 0
+
+local function find_campfires()
+    local level_name, now = level.name(), time_global()
+    if campfires and campfires_level == level_name and now - campfires_at < CAMPFIRE_CACHE_MS then
+        return campfires
+    end
+    campfires, campfires_level, campfires_at = {}, level_name, now
+
+    local graph = game_graph()
+    local here = graph:vertex(alife():actor().m_game_vertex_id):level_id()
+    for id = 1, 65534 do
+        local obj = alife_object(id)
+        if obj and obj:clsid() == clsid.zone_campfire
+           and graph:vertex(obj.m_game_vertex_id):level_id() == here then
+            local pos = obj.position
+            campfires[#campfires + 1] = vector():set(pos.x, pos.y, pos.z)
+        end
+    end
+    return campfires
+end
+
+function clear_distance(section)
+    local moving = zz_nda_anomalies_settings and zz_nda_anomalies_settings.nda_moving_anom or {}
+    for i = 1, #moving do
+        if section:find(moving[i], 1, true) then return MOVING_DISTANCE end
+    end
+    local radii = drx_da_main.anomaly_radii and drx_da_main.anomaly_radii[section]
+    return (radii and radii.max or DEFAULT_RADIUS) + STILL_MARGIN
+end
+
+local function near_campfire(pos, distance)
+    for _, fire in ipairs(find_campfires()) do
+        if fire:distance_to(pos) < distance then return true end
+    end
+    return false
+end
+
+local function hold_inserts(position_data)
+    if not position_data then return nil, function() end end
+    local held = {}
+    local proxy = setmetatable({
+        nearest = function(_, ...) return position_data:nearest(...) end,
+        insertAndRebuild = function(_, point) held[#held + 1] = point end,
+    }, { __index = position_data })
+    return proxy, function()
+        for i = 1, #held do position_data:insertAndRebuild(held[i]) end
+    end
+end
+
+local function install()
+    if installed or not drx_da_main then return end
+    local orig = drx_da_main.drx_da_generate_position
+    if type(orig) ~= "function" then return end
+
+    drx_da_main.drx_da_generate_position = function(smart_name, section, position_data)
+        if not section or not is_mod_enabled() or not get_mcm_setting("keep_camps_clear", true) then
+            return orig(smart_name, section, position_data)
+        end
+        local distance = clear_distance(section)
+        for _ = 1, MAX_TRIES do
+            local proxy, commit = hold_inserts(position_data)
+            local pos = orig(smart_name, section, proxy)
+            if not pos then return nil end
+            if not near_campfire(pos, distance) then
+                commit()
+                return pos
+            end
+        end
+        dbg_log("SPAWN_GUARD", "no spot for [%s] at [%s] %d m from a campfire, not spawned",
+            section, tostring(smart_name), distance)
+        return nil
+    end
+    installed = true
+    dbg_log("SPAWN_GUARD", "installed")
+end
+
+function on_game_start()
+    install()
+end

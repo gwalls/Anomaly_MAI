@@ -43,6 +43,9 @@ local defaults = {
     -- avoidance (corpse loot guard)
     block_corpse_loot_in_anomalies = true,
 
+    -- avoidance (anomaly placement)
+    keep_camps_clear = true,
+
     -- movement
     standing_miss_multiplier = 0.3,
     walking_miss_multiplier = 0.6,
@@ -129,7 +132,7 @@ assign_page("detection", { "base_detection_radius", "cache_rebuild_delay", "anom
                            "bubble_enabled", "bubble_radius", "restrictions_ignore_radius",
                            "anomaly_memory_decay", "shared_squad_memory", "active_during_surge" })
 assign_page("avoidance", { "npc_stuck_timeout", "engine_avoidance",
-                           "block_corpse_loot_in_anomalies" })
+                           "block_corpse_loot_in_anomalies", "keep_camps_clear" })
 assign_page("damage",    { "enable_armor_damage_mult", "immune_zero_miss_chance", "combat_only_damage",
                            "walking_immunity", "standing_immunity", "safe_grace_period",
                            "block_anomalies_on_corpses" })
@@ -311,6 +314,7 @@ function on_mcm_load()
                     track("npc_stuck_timeout", 4, 120, 1),
                     check("engine_avoidance"),
                     check("block_corpse_loot_in_anomalies"),
+                    check("keep_camps_clear"),
                 }),
 
                 subcategory("ranks", "ui_mcm_nda_rank_title", {

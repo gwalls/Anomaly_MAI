@@ -49,6 +49,9 @@ local monolith = w:npc({ id = 17, community = "monolith" })
 local zombie = w:npc({ id = 18, community = "zombied" })
 t.eq(npc.should_add_restrictions(plain), true, "a plain stalker is routed")
 t.eq(npc.should_add_restrictions(camper), false, "a static post is not routed")
+t.eq(npc.can_evade(camper), true, "but a static post may still evade")
+t.eq(npc.can_evade(companion), false, "a companion may not evade")
+t.eq(npc.can_evade(zombie), false, "nor may an opted-out faction")
 t.eq(npc.should_add_restrictions(companion), false, "a companion is not routed")
 t.eq(npc.should_add_restrictions(story), false, "a story NPC is not routed")
 t.eq(npc.should_add_restrictions(zombie), false, "zombies are not routed by default")
@@ -81,6 +84,28 @@ plain._path_done = true
 t.eq(npc.is_parked(plain), true, "path completed is parked")
 t.eq(npc.is_travelling(plain), false, "parked is not travelling")
 plain._path_done = false
+
+do
+    local storage = w.G.db.storage
+    local before = storage[plain:id()]
+    local function pose(name) storage[plain:id()] = { state_mgr = { target_state = name } } end
+    plain._target_move = MOVE.walk
+    plain._move = MOVE.stand
+    pose("guard")
+    t.eq(npc.is_parked(plain), true, "standing guard is parked, even when told to walk")
+    t.eq(npc.is_travelling(plain), false, "and not travelling")
+    pose("patrol")
+    t.eq(npc.is_parked(plain), false, "someone pinned in place on patrol is not parked")
+    pose("idle")
+    t.eq(npc.is_parked(plain), false, "nor is one whose pose says nothing about movement")
+    pose("a_pose_from_another_mod")
+    t.eq(npc.is_parked(plain), false, "or whose pose is unknown")
+    plain._move = MOVE.walk
+    pose("guard")
+    t.eq(npc.is_parked(plain), false, "or a guard who is walking")
+    storage[plain:id()] = before
+    plain._target_move = nil
+end
 plain._enemy = {}
 t.eq(npc.is_travelling(plain), false, "fighting is not travelling")
 plain._enemy = nil
@@ -108,6 +133,12 @@ t.eq(npc.get_movement_state_name(plain), "running", "running name")
 plain._enemy = {}
 t.eq(npc.get_movement_state_multiplier(plain), 1.5, "combat multiplier")
 t.eq(npc.get_movement_state_name(plain), "combat", "combat name")
+plain._enemy = nil
+
+plain._rank, plain._move = "trainee", MOVE.stand
+t.eq(npc.get_running_miss_chance(plain), 78, "running odds even while standing")
+plain._enemy = {}
+t.eq(npc.get_running_miss_chance(plain), 90, "combat odds in a fight")
 plain._enemy = nil
 
 t.eq(npc.move_name(MOVE.stand), "stand", "move name stand")

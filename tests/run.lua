@@ -5,7 +5,7 @@ H.standalone = false
 
 local suites = {
     "core", "state", "cache", "markers", "npc", "kill_limit", "flee", "damage", "restrictions", "push",
-    "avoidance", "deaths", "main", "script_guard", "scenario",
+    "avoidance", "deaths", "main", "script_guard", "scenario", "spawn_guard", "stats",
 }
 
 for _, name in ipairs(suites) do

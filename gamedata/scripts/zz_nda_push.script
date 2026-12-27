@@ -13,6 +13,7 @@ local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
 local is_wounded = zz_nda_npc.is_wounded
 local is_travelling = zz_nda_npc.is_travelling
 local is_parked = zz_nda_npc.is_parked
+local has_standing_pose = zz_nda_npc.has_standing_pose
 
 
 -- Minimum net distance in meters an NPC must move to register progress during avoidance.
@@ -89,11 +90,14 @@ function enter_push_through(npc, st, reason, single)
     dbg_log("PUSH_THROUGH", "[%s] sprinting through (%s, %s)", npc:name() or "?", reason, single and "single" or "field")
 end
 
--- Stop sprinting: drop the squad rush flag, restore walk (unless the NPC was already running
--- before the commit), and clear the push_through state fields.
+-- Stop sprinting: drop the squad rush flag, let the NPC stand if its pose is a standing one, or
+-- else restore walk (unless it was already running before the commit), and clear the push_through
+-- state fields.
 function exit_push_through(npc, st)
     set_squad_rush(npc, false)
-    if not st.pre_push_run then
+    if has_standing_pose(npc) then
+        safe_call(npc.set_movement_type, npc, move.stand)
+    elseif not st.pre_push_run then
         safe_call(npc.set_movement_type, npc, move.walk)
     end
     st.push_through        = nil

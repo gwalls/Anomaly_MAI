@@ -10,6 +10,7 @@ local get_position_copy = zz_nda_core.get_position_copy
 local get_mcm_setting = zz_nda_core.get_mcm_setting
 local is_mod_enabled = zz_nda_core.is_mod_enabled
 local surge_paused = zz_nda_core.surge_paused
+local is_debug_enabled = zz_nda_core.is_debug_enabled
 local dbg_log = zz_nda_core.dbg_log
 local dbg_verbose = zz_nda_core.dbg_verbose
 
@@ -27,7 +28,10 @@ local get_npc_community = zz_nda_npc.get_npc_community
 local is_safe_immune_state = zz_nda_npc.is_safe_immune_state
 local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
 local get_movement_state_name = zz_nda_npc.get_movement_state_name
+local engine_action_name = zz_nda_npc.engine_action_name
 local health_text = zz_nda_npc.health_text
+
+local TOUCH_GAP_MS = 300
 
 
 -- [ Damage Rules ]--
@@ -142,6 +146,7 @@ end
 
 function describe_contact(zone, npc)
     return {
+        id = safe_call(zone.id, zone),
         name = safe_call(zone.name, zone) or "unknown",
         section = safe_call(zone.section, zone) or "unknown",
         state = get_movement_state_name(npc),
@@ -150,6 +155,15 @@ function describe_contact(zone, npc)
         level = level.name(),
         pos = get_position_copy(npc)
     }
+end
+
+local function count_entry(npc, st)
+    local now = time_global()
+    if (not st.touched_at or now - st.touched_at > TOUCH_GAP_MS)
+       and not tostring(safe_call(engine_action_name, npc)):find("^anomaly") then
+        st.entries = (st.entries or 0) + 1
+    end
+    st.touched_at = now
 end
 
 function on_anomaly_before_activate(zone, obj, flags)
@@ -197,7 +211,9 @@ function on_anomaly_before_activate(zone, obj, flags)
     local st = npc_state[obj_id]
     if not st then st = {}; npc_state[obj_id] = st end
     st.took_damage = true
+    contact.moving = moving
     st.last_anomaly = contact
+    if is_debug_enabled() then count_entry(obj, st) end
 end
 
 

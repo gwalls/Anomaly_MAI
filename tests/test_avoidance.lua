@@ -80,6 +80,50 @@ do
 end
 
 do
+    local w, avoid, state = setup()
+    local camper = w:npc({ id = 10, name = "camper", pos = vec(10, 0, 1), scheme = "camper", move = MOVE.run })
+    camper._enemy = {}
+    camper._inside = true
+    avoid.update_npc_restrictions(camper, 30)
+    t.ok(not camper._feel, "a static post does not feel before it is hit")
+
+    touch(w, w.near, camper)
+    avoid.update_npc_restrictions(camper, 30)
+    t.eq(camper._feel, true, "a static post feels after its first hit")
+    t.eq(camper:in_restrictions(), "", "and still gets no restrictions")
+
+    w:advance(2000)
+    touch(w, w.near, camper)
+    avoid.update_npc_restrictions(camper, 30)
+    w:advance(1600)
+    t.eq(state[10].push_through, nil, "a static post gets the hold before a sprint")
+
+    camper._pos = vec(200, 0, 0)
+    avoid.update_npc_restrictions(camper, 30)
+    t.eq(camper._feel, false, "a static post stops feeling away from every zone")
+end
+
+do
+    local w, avoid = setup({ engine_avoidance = false })
+    local camper = w:npc({ id = 10, name = "camper", pos = vec(10, 0, 1), scheme = "camper" })
+    touch(w, w.near, camper)
+    avoid.update_npc_restrictions(camper, 30)
+    t.ok(not camper._feel, "a hit static post does not feel with engine avoidance off")
+end
+
+do
+    local w, avoid = setup()
+    local companion = w:npc({ id = 10, name = "companion", pos = vec(10, 0, 1), scheme = "camper",
+        info = { "npcx_is_companion" } })
+    local zombie = w:npc({ id = 11, name = "zombie", pos = vec(10, 0, 1), scheme = "camper", community = "zombied" })
+    for _, npc in ipairs({ companion, zombie }) do
+        touch(w, w.near, npc)
+        avoid.update_npc_restrictions(npc, 30)
+        t.ok(not npc._feel, "a hit " .. npc:name() .. " is left alone")
+    end
+end
+
+do
     local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
     local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.run })
     npc._enemy = {}
@@ -225,6 +269,35 @@ do
     t.ok(line:find("nearest=[zone_near]", 1, true) and line:find("blocked=false", 1, true), "a stuck sprint reports the same details")
     t.ok((tonumber(line:match("walked=([%d.]+)")) or 0) > (tonumber(line:match("moved=([%d.]+)")) or 99),
         "pacing shows as walking further than it moved")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), scheme = "walker" })
+    npc._inside = true
+    npc._action = 3865
+    avoid.update_npc_restrictions(npc, 30)
+    for i = 0, 3 do
+        if i > 0 then w:advance(1000) end
+        touch(w, w.near, npc)
+        w:advance(80)
+        touch(w, w.near, npc)
+        if i % 2 == 0 then avoid.update_npc_restrictions(npc, 30) end
+    end
+    t.eq(state[10].flee, nil, "a patroller gets time to be backed out")
+    t.eq(w:count("walked_in=1 pos=%[10.0, 0.0, 1.0%]"), 1, "the log counts the first step in")
+    t.eq(w:count("walked_in=2"), 1, "and each return since the last line")
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.get_out_of_anomaly
+    w:advance(1000)
+    touch(w, w.near, npc)
+    t.eq(state[10].entries, 1, "but not touches while the engine is backing it out")
+    w:advance(1000)
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].flee and state[10].flee.still, true, "then runs clear if the route keeps leading back in")
+    w:advance(2000)
+    t.ok(not state[10].push_through and w:count("sprinting through") == 0, "instead of sprinting")
+    t.eq(npc._feel, true, "and goes on avoiding")
 end
 
 do

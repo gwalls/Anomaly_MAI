@@ -54,6 +54,21 @@ do
     t.eq(st.push_through_single, nil, "field mode is recorded")
     push.exit_push_through(npc, st)
     t.eq(npc._move, MOVE.run, "an NPC that was already running keeps running")
+
+    w.G.db.storage[10] = { state_mgr = { target_state = "guard" } }
+    for _, was in ipairs({ MOVE.walk, MOVE.run }) do
+        npc._move = was
+        push.enter_push_through(npc, st, "test", false)
+        push.set_squad_running(npc)
+        push.exit_push_through(npc, st)
+        t.eq(npc._move, MOVE.stand, "a guard who arrived at the post is left standing")
+    end
+    w.G.db.storage[10] = { state_mgr = { target_state = "patrol" } }
+    npc._move = MOVE.walk
+    push.enter_push_through(npc, st, "test", false)
+    push.set_squad_running(npc)
+    push.exit_push_through(npc, st)
+    t.eq(npc._move, MOVE.walk, "someone on patrol walks on")
 end
 
 do
@@ -108,6 +123,18 @@ do
     for now = 62000, 100000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
     t.eq(stalled, false, "time spent parked does not count")
     t.eq(push.avoidance_stalled(npc, st, pos, 104000, 40000), true, "the clock runs again once travelling")
+
+    st = {}
+    npc._move, npc._target_move = MOVE.stand, MOVE.walk
+    w.G.db.storage[10] = { state_mgr = { target_state = "guard" } }
+    stalled = false
+    for now = 0, 400000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) or stalled end
+    t.eq(stalled, false, "a guard at the post never stalls")
+    w.G.db.storage[10] = { state_mgr = { target_state = "patrol" } }
+    for now = 402000, 444000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
+    t.eq(stalled, true, "one pinned on patrol still does")
+    npc._move, npc._target_move = MOVE.walk, nil
+    w.G.db.storage[10] = nil
 
     st = {}
     local x = 0

@@ -210,6 +210,12 @@
         <text>Prevent anomalies from activating on dead bodies. Stops ragdoll physics glitches and improves performance.</text>
     </string>
 
+    <string id="ui_mcm_nda_keep_camps_clear">
+        <text>Keep Anomalies Off Campfires</text>
+    </string>
+    <string id="ui_mcm_nda_keep_camps_clear_desc">
+        <text>New dynamic anomalies aren't placed on top of campfires. They can still appear around a camp: still ones about 8m from the fire, and ones that move, like ghosts, 15m. Anomalies already on a map stay until you come back to it after an emission. Works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either. Default: ON</text>
+    </string>
     <string id="ui_mcm_nda_block_corpse_loot_in_anomalies">
         <text>Block Loot in Anomalies</text>
     </string>

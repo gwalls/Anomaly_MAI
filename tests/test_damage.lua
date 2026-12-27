@@ -115,9 +115,11 @@ do
     t.eq(state[10].took_damage, nil, "instead of being treated as a normal contact")
 
     damage.on_anomaly_before_activate(ghost, fighter, {})
-    t.eq(state[11], nil, "nobody runs from a ghost in the middle of a fight")
+    t.ok(state[11] and state[11].flee, "a fighter runs from a ghost too")
+    t.eq(state[11].took_damage, nil, "and not as a normal contact")
+    state[11].flee, state[11].flee_blocked = nil, w.G.time_global() + 1000
     damage.on_anomaly_before_activate(sphere, fighter, {})
-    t.eq(state[11].took_damage, true, "a moving anomaly NDA manages is then a normal contact")
+    t.eq(state[11].took_damage, true, "with nowhere to run, a moving anomaly NDA manages is a normal contact")
 end
 
 local function near(a, b) return math.abs(a - b) < 1e-9 end
