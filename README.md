@@ -8,7 +8,7 @@ This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which i
 
 - **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank and on whether they are standing, walking, running or fighting. By default, a stalker who is calmly walking or standing always notices.
 - **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout who probes with bolts.
-- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever they hit runs clear of them and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
+- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever sees one coming, or is hit by one, runs clear of it and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
 - **Damage.** Anomalies can hurt and kill stalkers. Outfits and helmets protect stalkers as well as they would protect you, higher ranks shrug off a little more, and a kill limit prevents mass die-offs.
 - **Campfires.** New dynamic anomalies aren't placed on top of campfires. This works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either.
 - **Healing and looting.** Stalkers don't stop to heal inside an anomaly, or walk into one to loot a corpse.
@@ -53,11 +53,14 @@ flowchart TD
 
 With the default settings an anomaly can only hurt someone who is fighting, is within 150 m of you, and isn't protected by the kill limit. The Sandbox preset removes all three conditions.
 
-### Touched by one that moves
+### Near one that moves
 
 ```mermaid
 flowchart TD
-    touch(["Touched by a ghost, fireball or similar"]) --> doing{{"What are they doing here?"}}
+    coming(["A ghost, fireball or similar is<br/>about 2 seconds away"]) --> sees{{"Do they pass the detection roll?"}}
+    sees -- Yes --> doing{{"What are they doing here?"}}
+    sees -- No --> touch(["Touched by it"])
+    touch --> doing
     doing -- Fighting --> fight["Run, if it can hurt them"]
     doing -- Passing through --> pass["Run, if it can hurt them,<br/>up to 3 times a minute"]
     doing -- Working at this camp --> camp["Run, as often as needed"]
@@ -78,7 +81,9 @@ flowchart TD
     wait -- Moves 20 m away --> return["Back to camp"]
 ```
 
-Ghosts, fireballs and other burst anomalies only hurt stalkers within about 100 m of you. Further away, only stalkers at a camp move out of their way.
+Someone who can't be hurt by it right now doesn't look out for it.
+
+Ghosts, fireballs and other burst anomalies only hurt stalkers within about 100 m of you. Further away, only stalkers at a camp move out of their way, and only once touched.
 
 ### Who does it differently
 

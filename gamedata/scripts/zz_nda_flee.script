@@ -10,6 +10,9 @@ local msin = math.sin
 local safe_call = zz_nda_core.safe_call
 local dbg_log = zz_nda_core.dbg_log
 local surge_started = zz_nda_core.surge_started
+local surge_paused = zz_nda_core.surge_paused
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local get_mcm_setting = zz_nda_core.get_mcm_setting
 
 local npc_state = zz_nda_state.npc_state
 
@@ -21,6 +24,8 @@ local zone_contains = zz_nda_cache.zone_contains
 local is_wounded = zz_nda_npc.is_wounded
 local can_evade = zz_nda_npc.can_evade
 local get_running_miss_chance = zz_nda_npc.get_running_miss_chance
+local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
+local get_movement_state_multiplier = zz_nda_npc.get_movement_state_multiplier
 
 evaid = 188731
 actid = 188731
@@ -30,7 +35,8 @@ wait_actid = 188732
 local SCHEME = "nda_flee"
 
 -- A moving anomaly cannot be routed around: the engine builds a restriction border once, where
--- the zone stood at the time. So whoever it hits runs until it is FLEE_CLEAR_DIST away.
+-- the zone stood at the time. So whoever it hits, or whoever sees it coming, runs until it is
+-- FLEE_CLEAR_DIST away.
 local FLEE_CLEAR_DIST = 12
 local FLEE_MS = 8000
 local FLEE_MAX_MS = 15000
@@ -66,6 +72,12 @@ local ROUTE_STEP = 1
 local ROUTE_MARGIN = 2
 local ROUTE_CLEAR = 5
 local ROUTE_CHECK_MS = 250
+
+local SPOT_DIST = 10
+local SPOT_PASS_DIST = 4
+local SPOT_AHEAD_MS = 2000
+local SPOT_CHECK_MS = 250
+local SPOT_GAP_MS = 1000
 
 local STILL_CLEAR_MARGIN = 3
 local STILL_CLEAR_DIST = 7
@@ -162,7 +174,12 @@ function get_clear(npc, contact)
     return true
 end
 
-function start_flee(npc, zone)
+local function remember(st, zone, now, detected)
+    st.known_anomalies = st.known_anomalies or {}
+    st.known_anomalies[zone:name()] = { last_seen = now, detected = detected }
+end
+
+function start_flee(npc, zone, spotted)
     if is_wounded(npc) then return false end
     local fight = in_fight(npc)
     if fight and not (can_hurt(zone) and can_evade(npc)) then return false end
@@ -172,6 +189,7 @@ function start_flee(npc, zone)
     if not st then st = {}; npc_state[id] = st end
 
     local now = time_global()
+    remember(st, zone, now, true)
     if fight and st.flee_blocked and now < st.flee_blocked then return false end
     if fight and st.flee and st.flee.waiting then stop_flee(npc, "in combat") end
 
@@ -201,9 +219,67 @@ function start_flee(npc, zone)
         zone_id = zone:id(), zone_name = zone:name(), started = now, till = now + FLEE_MS,
         camp = camp, anchor = vector():set(pos.x, pos.y, pos.z),
     }
-    dbg_log("FLEE", "[%s] running from [%s] (%s)", npc:name() or "?", zone:name() or "?",
-        fight and "in a fight" or camp and "at its camp" or st.flee_count .. " of " .. FLEE_LIMIT)
+    dbg_log("FLEE", "[%s] running from [%s] (%s%s)", npc:name() or "?", zone:name() or "?",
+        fight and "in a fight" or camp and "at its camp" or st.flee_count .. " of " .. FLEE_LIMIT,
+        spotted and ", saw it coming" or "")
     return true
+end
+
+local function is_closing_in(st, pos, zone, now)
+    local at, last = zone:position(), st.spot
+    local x, y, z = at.x - pos.x, at.y - pos.y, at.z - pos.z
+    st.spot = { id = zone:id(), x = x, y = y, z = z, time = now }
+    local dt = last and last.id == st.spot.id and now - last.time or 0
+    if dt <= 0 or dt > SPOT_GAP_MS then return false end
+
+    local vx, vy, vz = (x - last.x) / dt, (y - last.y) / dt, (z - last.z) / dt
+    local closing = -(x * vx + y * vy + z * vz)
+    if closing <= 0 then return false end
+    local ahead = math.min(closing / (vx * vx + vy * vy + vz * vz), SPOT_AHEAD_MS)
+    x, y, z = x + vx * ahead, y + vy * ahead, z + vz * ahead
+    return msqrt(x * x + y * y + z * z) < SPOT_PASS_DIST
+end
+
+local function notices(npc, st, zone, now)
+    local name = zone:name()
+    local memory_ms = math.max(get_mcm_setting("anomaly_memory_decay", 60) * 1000, SLIP_RETRY_MS)
+    local mem = st.known_anomalies and st.known_anomalies[name]
+    if mem and now - mem.last_seen > memory_ms then mem = nil end
+    if mem and mem.detected then return true end
+    if get_mcm_setting("shared_squad_memory", true)
+       and zz_nda_avoidance.squad_knows_anomaly(npc, name, now, memory_ms) then
+        return true
+    end
+    if mem then return false end
+
+    local miss = math.floor(get_rank_miss_chance(npc) * get_movement_state_multiplier(npc))
+    miss = math.max(0, math.min(100, miss))
+    local roll = math.random(1, 100)
+    local seen = roll > miss
+    remember(st, zone, now, seen)
+    dbg_log("FLEE", "[%s] %s [%s] coming (roll %d %s %d%%)", npc:name() or "?",
+        seen and "noticed" or "didn't notice", name, roll, seen and ">" or "<=", miss)
+    return seen
+end
+
+function watch_moving(npc)
+    local id, now = npc:id(), time_global()
+    local st = npc_state[id]
+    if not st then st = {}; npc_state[id] = st end
+    if st.flee or st.spot_at and now < st.spot_at then return end
+    st.spot_at = now + SPOT_CHECK_MS
+    if not is_mod_enabled() or surge_paused() or zz_nda_main.is_ignore_level() then return end
+
+    local pos = npc:position()
+    local zone, dist = nearest_moving_zone(pos)
+    if not zone or dist > SPOT_DIST then
+        st.spot = nil
+        return
+    end
+    if is_closing_in(st, pos, zone, now) and not is_wounded(npc) and can_evade(npc) and can_hurt(zone)
+       and zz_nda_damage.should_enable_anomaly_damage(npc) and notices(npc, st, zone, now) then
+        start_flee(npc, zone, true)
+    end
 end
 
 function stop_flee(npc, reason)
@@ -483,6 +559,7 @@ function no_way_out(npc, why)
         st.no_way_clear = time_global()
         return stop_flee(npc, "no spot found")
     end
+    st.spot_at = time_global() + SLIP_RETRY_MS
     local fight = in_fight(npc)
     if fight then st.flee_blocked = time_global() + WAIT_RETRY_MS end
     if flee.camp and not fight then
@@ -502,6 +579,7 @@ function evaluator_nda_flee:__init(name) super(nil, name) end
 function evaluator_nda_flee:evaluate()
     local npc = self.object
     if not npc or not npc:alive() then return false end
+    safe_call(watch_moving, npc)
     return safe_call(flee_zone, npc) ~= nil
 end
 

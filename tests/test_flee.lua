@@ -572,4 +572,115 @@ do
     t.eq(w:count("PCALL_FAIL.*boom"), 1, "and is logged")
 end
 
+local function approach(opts)
+    opts = opts or {}
+    local w, flee, npc, ghost, state = setup()
+    w.params["zone_mine_ghost|class"] = "ZS_MBALD"
+    w.settings.combat_only_damage = false
+    w.settings.walking_immunity = false
+    w.settings.safe_grace_period = 0
+    w:mod("core").update_mcm_cache()
+    w:actor(vec(20, 0, 0))
+    w.G.math = setmetatable({ random = function()
+        w.rolls = (w.rolls or 0) + 1
+        return opts.roll or 100
+    end }, { __index = math })
+    npc._pos = vec(0, 0, 0)
+    if opts.setup then opts.setup(w, npc, ghost, state) end
+    local from, step = opts.from or vec(14, 0, 0), opts.step or vec(-1.2, 0, 0)
+    for i = 0, opts.ticks or 7 do
+        ghost._pos = vec(from.x + step.x * i, from.y + step.y * i, from.z + step.z * i)
+        flee.watch_moving(npc)
+        if state[10].flee and not opts.go_on then break end
+        w:advance(250)
+    end
+    return w, flee, npc, ghost, state[10]
+end
+
+do
+    local w, flee, npc, ghost, st = approach()
+    t.eq(flee.flee_zone(npc), ghost, "a stalker runs from one that is heading for them")
+    t.ok(npc._pos:distance_to(ghost._pos) > 6, "well before it gets there")
+    t.eq(w:count("noticed %[ghost1%] coming %(roll 100 > 49%%%)"), 1, "if they notice it")
+    t.eq(w:count("running from %[ghost1%] %(1 of 3, saw it coming%)"), 1, "which is logged")
+
+    w, flee, npc, ghost, st = approach({ step = vec(0, 0, 0), from = vec(5, 0, 0) })
+    t.eq(st.flee, nil, "nobody runs from one that stays where it is")
+    w, flee, npc, ghost, st = approach({ step = vec(1.2, 0, 0), from = vec(2.5, 0, 0) })
+    t.eq(st.flee, nil, "or is moving away")
+    w, flee, npc, ghost, st = approach({ from = vec(14, 0, 8) })
+    t.eq(st.flee, nil, "or will pass at a distance")
+    w, flee, npc, ghost, st = approach({ from = vec(14, 6, 0), ticks = 14 })
+    t.eq(st.flee, nil, "or passes a floor above")
+    t.eq(w.rolls, nil, "and nobody rolls for those")
+end
+
+do
+    local w, flee, npc, ghost, st = approach({ roll = 49 })
+    t.eq(st.flee, nil, "one that fails the roll walks on")
+    t.eq(w.rolls, 1, "and rolls once per approach")
+    t.eq(w:count("didn't notice %[ghost1%] coming %(roll 49 <= 49%%%)"), 1, "which is logged")
+    t.eq(flee.start_flee(npc, ghost), true, "it still runs when touched")
+    t.eq(st.known_anomalies.ghost1.detected, true, "and knows about it from then on")
+
+    w, flee, npc, ghost, st = approach({ roll = 1, setup = function(w, npc, _, state)
+        local mate = w:npc({ id = 11, name = "mate", pos = vec(40, 0, 0) })
+        w:squad("s", { npc, mate })
+        state[11] = { known_anomalies = { ghost1 = { last_seen = w.now, detected = true } } }
+    end })
+    t.ok(st.flee and not w.rolls, "a squadmate who knows about it gives the warning")
+
+    w, flee, npc, ghost, st = approach({ setup = function(w)
+        w.settings.anomaly_memory_decay = 0
+        w:mod("core").update_mcm_cache()
+    end, roll = 1 })
+    t.eq(w.rolls, 1, "one roll per approach with the memory off too")
+end
+
+do
+    local w, flee, npc, ghost, st = approach({ setup = function(_, npc) npc._wounded = true end })
+    t.eq(st.flee, nil, "the wounded don't run from it")
+    w, flee, npc, ghost, st = approach({ setup = function(_, npc) npc._community = "zombied" end })
+    t.eq(st.flee, nil, "nor do the zombified")
+    w, flee, npc, ghost, st = approach({ setup = function(w) w.G.db.actor._pos = vec(200, 0, 0) end })
+    t.eq(st.flee, nil, "nor anyone it can't hurt")
+    w, flee, npc, ghost, st = approach({ setup = function(w)
+        w.settings.combat_only_damage = true
+        w:mod("core").update_mcm_cache()
+    end })
+    t.eq(st.flee, nil, "nor anyone the settings protect")
+    w, flee, npc, ghost, st = approach({ setup = function(w) w.surge = true end })
+    t.eq(st.flee, nil, "nor during an emission, when the mod is paused")
+    w, flee, npc, ghost, st = approach({ setup = function(w)
+        w.settings.mod_enabled = false
+        w:mod("core").update_mcm_cache()
+    end })
+    t.eq(st.flee, nil, "nor with the mod off")
+end
+
+do
+    local w, flee, npc, ghost, st = approach({ setup = function(w, npc) give_job(w, npc) end })
+    t.eq(w:count("%(at its camp, saw it coming%)"), 1, "a camper gets out of its way")
+    w, flee, npc, ghost, st = approach({ setup = function(_, npc) npc._enemy, npc._rank = {}, "trainee" end })
+    t.eq(w:count("%(in a fight, saw it coming%)"), 1, "so does someone in a fight")
+    w = approach({ setup = function(_, npc) npc._enemy = {} end })
+    t.eq(w:count("roll 100 <= 100%%"), 1, "but a novice in a fight never notices")
+
+    w, flee, npc, ghost, st = approach()
+    flee.no_way_out(npc, "test")
+    for i = 1, 8 do
+        ghost._pos = vec(8 - i, 0, 0)
+        w:advance(250)
+        flee.watch_moving(npc)
+    end
+    t.eq(w:count("saw it coming"), 1, "with nowhere to run it doesn't try again at once")
+end
+
+do
+    local w, flee, npc, ghost, st = approach({ setup = function(w, npc, _, state)
+        state[10] = { flee_window = w.now, flee_count = 3 }
+    end })
+    t.eq(st.flee, nil, "seeing it coming counts towards the three runs a minute")
+end
+
 t.done()
