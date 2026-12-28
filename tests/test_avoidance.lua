@@ -359,4 +359,54 @@ do
     t.eq(npc:in_restrictions(), "zone_near", "and avoids again")
 end
 
+do
+    local function stand(opts)
+        local w, avoid, state = setup()
+        w:actor(vec(0, 0, 0))
+        local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master", scheme = "camper" })
+        w.G.db.storage[10].camper = { path_walk = opts.path or "post_walk" }
+        local points = { [0] = opts.post or vec(50, 0, 0) }
+        w.G.level.patrol_path_exists = function(name) return name == "post_walk" end
+        w.G.patrol = function()
+            return {
+                count = function() return 1 end,
+                point = function(_, i) return points[i] end,
+                level_vertex_id = function() return 77 end,
+                game_vertex_id = function() return opts.far_level and 2 or 1 end,
+            }
+        end
+        npc.accessible = function(_, v) return v ~= 77 end
+        npc.game_vertex_id = function() return 1 end
+        w.G.db.actor.game_vertex_id = npc.game_vertex_id
+        w.G.game_graph = function()
+            return { vertex = function(_, id) return { level_id = function() return id end } end }
+        end
+        for i = 1, opts.ticks or 32 do
+            if opts.each then opts.each(npc, i, w) end
+            avoid.update_npc_restrictions(npc, 30)
+            w:advance(2000)
+        end
+        return w
+    end
+    local w = stand({})
+    t.eq(w:count("%]%[STANDING%] %[npc%] in place for 60s, 50m from %[post_walk%]"), 1,
+        "a stalker who stays in place short of its post is logged")
+    t.eq(w:count("post_blocked=true.*zones_blocked=0 avoiding=false"), 1, "with what is in the way")
+    t.eq(stand({ ticks = 65 }):count("STANDING"), 2, "once a minute")
+    t.eq(stand({ far_level = true }):count("post_blocked=false"), 1, "a post on another level isn't tested")
+    t.eq(stand({ post = vec(3, 0, 0) }):count("STANDING"), 0, "not one at its post")
+    t.eq(stand({ path = "missing" }):count("STANDING"), 0, "or without a path")
+    t.eq(stand({ each = function(npc, i) npc._pos = vec(i % 2 * 5, 0, 0) end }):count("STANDING"), 0, "or on the move")
+    t.eq(stand({ each = function(npc) npc._wounded = true end }):count("STANDING"), 0, "or wounded")
+    t.eq(stand({ each = function(npc) npc._enemy = {} end }):count("STANDING"), 0, "or in a fight")
+    t.eq(stand({ each = function(npc) npc._community = "zombied" end }):count("STANDING"), 0,
+        "or left alone by the mod")
+
+    local function new_job(_, i, w)
+        w.G.db.storage[10].camper.path_walk = i < 25 and "old_walk" or "post_walk"
+    end
+    t.eq(stand({ each = new_job }):count("STANDING"), 0, "a new job restarts the clock")
+    t.eq(stand({ each = new_job, ticks = 56 }):count("in place for 60s"), 1, "which then runs as usual")
+end
+
 t.done()

@@ -8,6 +8,7 @@
 --   (flee.waiting: keeping away from its camp; flee.still: getting clear of a still anomaly)
 --   feel/probe: feel_on, probed, probe_until, took_damage, contacted, hit_streak_start
 --   contact log: touched_at, entries
+--   standing log: stand_pos, stand_path, stand_since, stand_check
 npc_state = {}
 
 function reset()

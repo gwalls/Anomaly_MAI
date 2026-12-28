@@ -1,4 +1,5 @@
 local pairs = pairs
+local type = type
 local ipairs = ipairs
 local tostring = tostring
 local sformat = string.format
@@ -141,6 +142,59 @@ function log_contact_state(npc, st, npc_pos, now)
     st.entries = nil
 end
 
+local STANDING_MS = 60000
+local STANDING_DIST = 4
+local POST_DIST = 5
+local INVALID_VERTEX = 4294967295
+
+local function post_path(npc)
+    local storage = db.storage[npc:id()]
+    local job = storage and storage.active_scheme and storage[storage.active_scheme]
+    return job and job.path_walk
+end
+
+local function find_post(npc, npc_pos, path)
+    if type(path) ~= "string" or not level.patrol_path_exists(path) then return nil end
+
+    local route, nearest, dist = patrol(path), nil, math.huge
+    for i = 0, route:count() - 1 do
+        local d = npc_pos:distance_to(route:point(i))
+        if d < dist then nearest, dist = i, d end
+    end
+    if not nearest then return nil end
+
+    local graph = game_graph()
+    local here = graph:vertex(route:game_vertex_id(nearest)):level_id() == graph:vertex(db.actor:game_vertex_id()):level_id()
+    local vertex = route:level_vertex_id(nearest)
+    local blocked = here and vertex < INVALID_VERTEX and not npc:accessible(vertex)
+    return { path = path, pos = route:point(nearest), dist = dist, blocked = blocked }
+end
+
+local function log_standing(npc, st, npc_pos, nearest, now)
+    local path = safe_call(post_path, npc)
+    if not st.stand_pos or npc_pos:distance_to(st.stand_pos) > STANDING_DIST
+       or st.stand_path ~= path or not can_evade(npc)
+       or is_wounded(npc) or safe_call(npc.best_enemy, npc) then
+        st.stand_pos, st.stand_path = npc_pos, path
+        st.stand_since, st.stand_check = now, now + STANDING_MS
+        return
+    end
+    if now < st.stand_check then return end
+    st.stand_check = now + STANDING_MS
+
+    local post = safe_call(find_post, npc, npc_pos, path)
+    if not post or post.dist <= POST_DIST then return end
+    dbg_log("STANDING", "[%s] in place for %ds, %.0fm from [%s] at [%.1f, %.1f, %.1f] post_blocked=%s pos=[%.1f, %.1f, %.1f] accessible=%s nearest=[%s] dist=%.1f zones_blocked=%d avoiding=%s feel=%s %s",
+        npc:name() or "?", mfloor((now - st.stand_since) / 1000), post.dist, post.path,
+        post.pos.x, post.pos.y, post.pos.z, tostring(post.blocked),
+        npc_pos.x, npc_pos.y, npc_pos.z,
+        tostring(safe_call(npc.accessible, npc, npc_pos) == true),
+        nearest.name, npc_pos:distance_to(nearest.pos),
+        st.restrictions and #st.restrictions or 0,
+        tostring(should_add_restrictions(npc)), tostring(st.feel_on == true),
+        safe_call(motion_text, npc) or "?")
+end
+
 local function stall_text(npc, st, anchor_pos, npc_pos, nearest)
     local blocked = nearest and restriction_listed(safe_call(npc.in_restrictions, npc) or "", nearest.name)
     return sformat("pos=[%.1f, %.1f, %.1f] moved=%s walked=%.1f nearest=[%s] dist=%s blocked=%s",
@@ -200,6 +254,8 @@ function update_npc_restrictions(npc, detection_radius)
         end
         return
     end
+
+    if is_debug_enabled() then log_standing(npc, st, npc_pos, nearby[1], current_time) end
 
     local arrived = reached_waypoint(npc, st) or (st.flee ~= nil and not st.flee.still)
 
