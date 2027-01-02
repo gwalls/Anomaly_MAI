@@ -235,6 +235,78 @@ end
 
 do
     local w = H.new()
+    w.G.modules = { add_common_precondition = function() end }
+    w.G.xr_logic = { assign_storage_and_bind = function() end }
+    local calls = 0
+    w.G.axr_beh = {
+        add_to_binder = function(npc, ini, scheme, section, st)
+            calls = calls + 1
+            w.act = action()
+            st.actions = { [w.act] = true }
+        end,
+    }
+    local flee = w:mod("flee")
+    w:mod("script_guard").on_game_start()
+    w.G.axr_beh.add_to_binder(w:npc({ id = 10 }), nil, "beh", "sec", {})
+    t.eq(guards(w.act), 1, "a beh job gives way to backing out of an anomaly")
+    t.ok(has(w.act, flee.evaid) and has(w.act, flee.wait_evaid), "and to running clear")
+    t.eq(calls, 1, "the original beh binder still runs")
+
+    w.G.axr_beh.add_to_binder(w:npc({ id = 11, info = { "npcx_is_companion" } }), nil, "beh", "sec", {})
+    t.eq(guards(w.act), 0, "a companion's beh action is left alone")
+
+    w.story[12] = "bar_someone"
+    w.G.axr_beh.add_to_binder(w:npc({ id = 12 }), nil, "beh", "sec", {})
+    t.eq(guards(w.act), 0, "and so is a story NPC's")
+end
+
+do
+    local w = H.new()
+    w.G.modules = { add_common_precondition = function() end }
+    w.G.xr_logic = { assign_storage_and_bind = function() end }
+    local calls = 0
+    local function binder()
+        return { add_to_binder = function(npc, ini, scheme, section, st, temp)
+            calls = calls + 1
+            if not npc._skip then temp.action = action() end
+        end }
+    end
+    w.G.xr_gather_items = binder()
+    w.G.xr_corpse_detection = binder()
+    local flee = w:mod("flee")
+    w:mod("script_guard").on_game_start()
+    w.story[22] = "bar_someone"
+
+    for _, job in ipairs({
+        { "xr_gather_items", "gather_items", "picking up an item" },
+        { "xr_corpse_detection", "corpse_detection", "looting a body" },
+    }) do
+        local function bind(npc)
+            local temp = {}
+            w.G[job[1]].add_to_binder(npc, nil, job[2], "sec", {}, temp)
+            return temp.action
+        end
+        t.eq(guards(bind(w:npc({ id = 20 }))), 1, job[3] .. " gives way to backing out of an anomaly")
+        t.eq(guards(bind(w:npc({ id = 21, info = { "npcx_is_companion" } }))), 0,
+            job[3] .. " is left alone for a companion")
+        t.eq(guards(bind(w:npc({ id = 22 }))), 0, job[3] .. " is left alone for a story NPC")
+        local zombie = w:npc({ id = 23 })
+        zombie._skip = true
+        t.eq(bind(zombie), nil, job[3] .. " without an action is tolerated")
+    end
+    t.eq(calls, 8, "the original binders still run")
+
+    local temp = {}
+    w.G.xr_gather_items.add_to_binder(w:npc({ id = 20 }), nil, "gather_items", "sec", {}, temp)
+    t.ok(has(temp.action, flee.evaid) and has(temp.action, flee.wait_evaid),
+        "picking up an item gives way to running clear")
+    temp = {}
+    w.G.xr_corpse_detection.add_to_binder(w:npc({ id = 20 }), nil, "corpse_detection", "sec", {}, temp)
+    t.ok(not has(temp.action, flee.evaid), "looting gets its run-clear condition from the flee scheme only")
+end
+
+do
+    local w = H.new()
     w.G.xr_logic = { assign_storage_and_bind = function() end }
     w.G.modules = { add_common_precondition = function(_, act) w:mod("flee").npc_add_precondition(act) end }
     local flee = w:mod("flee")

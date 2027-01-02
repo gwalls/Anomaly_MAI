@@ -2,6 +2,12 @@ local EXCLUDED_SCHEMES = {
     companion = true,
 }
 
+local COMPANION_EXEMPT_SCHEMES = {
+    beh = true,
+    gather_items = true,
+    corpse_detection = true,
+}
+
 local installed = false
 local binding_npc = nil
 local guarded = 0
@@ -22,6 +28,7 @@ end
 
 local function should_guard(npc, scheme)
     if not npc or EXCLUDED_SCHEMES[scheme] then return false end
+    if COMPANION_EXEMPT_SCHEMES[scheme] and zz_nda_npc.is_companion_npc(npc) then return false end
     if not get_setting("mod_enabled", true) then return false end
     if not get_setting("engine_avoidance", true) then return false end
     if not IsStalker(npc) then return false end
@@ -103,10 +110,13 @@ local function install()
 
     guard_temp_action(xr_help_wounded, "help_wounded")
     guard_temp_action(axr_turn_on_campfire, "turn_on_campfire")
+    guard_temp_action(xr_gather_items, "gather_items", true)
+    guard_temp_action(xr_corpse_detection, "corpse_detection")
     guard_temp_action(ap_ext_flavor, "ap_flavor", true)
     guard_temp_action(xagna_scheme_pda_idle, "xagna_pda_idle", true)
     guard_stored_actions(xr_campfire_point, "campfire_point")
     guard_stored_actions(xr_camper, "camper")
+    guard_stored_actions(axr_beh, "beh")
 
     installed = true
     printf("[NDA][SCRIPT_GUARD] Scripted-action anomaly guard installed")
