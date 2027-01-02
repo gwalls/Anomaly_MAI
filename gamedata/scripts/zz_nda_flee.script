@@ -5,10 +5,12 @@ local mabs = math.abs
 local msqrt = math.sqrt
 local mrad = math.rad
 local mcos = math.cos
+local sformat = string.format
 local msin = math.sin
 
 local safe_call = zz_nda_core.safe_call
 local dbg_log = zz_nda_core.dbg_log
+local is_debug_enabled = zz_nda_core.is_debug_enabled
 local surge_started = zz_nda_core.surge_started
 local surge_paused = zz_nda_core.surge_paused
 local is_mod_enabled = zz_nda_core.is_mod_enabled
@@ -26,6 +28,7 @@ local can_evade = zz_nda_npc.can_evade
 local get_running_miss_chance = zz_nda_npc.get_running_miss_chance
 local get_base_miss = zz_nda_npc.get_base_miss
 local miss_for_anomaly = zz_nda_npc.miss_for_anomaly
+local motion_text = zz_nda_npc.motion_text
 
 evaid = 188731
 actid = 188731
@@ -78,6 +81,9 @@ local SPOT_PASS_DIST = 4
 local SPOT_AHEAD_MS = 2000
 local SPOT_CHECK_MS = 250
 local SPOT_GAP_MS = 1000
+
+local FROZEN_CHECK_MS = 500
+local FROZEN_DIST = 0.5
 
 local STILL_CLEAR_MARGIN = 3
 local STILL_CLEAR_DIST = 7
@@ -569,6 +575,59 @@ function no_way_out(npc, why)
 end
 
 
+-- [ Diagnostics ]--
+
+local function anim_text(anim)
+    local states = anim and anim.states
+    if not states then return "?" end
+    return sformat("%s/%s", tostring(states.current_state or "none"), tostring(states.anim_marker or "free"))
+end
+
+local function state_mgr_step(mgr)
+    local planner = mgr and mgr.planner
+    return planner and planner:initialized() and planner:current_action_id() or nil
+end
+
+function log_frozen(npc)
+    local st = npc_state[npc:id()]
+    local flee = st and st.flee
+    if not flee then return end
+    if flee.waiting or is_wounded(npc) then
+        flee.from, flee.moved = nil, nil
+        return
+    end
+
+    local now, pos = time_global(), npc:position()
+    if not flee.from then
+        flee.from = vector():set(pos.x, pos.y, pos.z)
+        flee.from_at, flee.frozen_at = now, now + FROZEN_CHECK_MS
+        return
+    end
+    if flee.moved or now < flee.frozen_at then return end
+    flee.frozen_at = now + FROZEN_CHECK_MS
+    if pos:distance_to(flee.from) >= FROZEN_DIST then
+        flee.moved = true
+        return
+    end
+
+    local storage = db.storage[npc:id()]
+    local mgr = storage and storage.state_mgr
+    local spot = flee.vid and level.vertex_position(flee.vid)
+    dbg_log("FROZEN", "[%s] hasn't moved %.1fs into running from [%s]: %s step=%s anim=%s animstate=%s weapon_locked=%s turning=%s move_on=%s accessible=%s spot=%s spot_ok=%s pos=[%.1f, %.1f, %.1f]",
+        npc:name() or "?", (now - flee.from_at) / 1000, flee.zone_name,
+        safe_call(motion_text, npc) or "?",
+        tostring(safe_call(state_mgr_step, mgr)),
+        anim_text(mgr and mgr.animation), anim_text(mgr and mgr.animstate),
+        tostring(safe_call(state_mgr_weapon.weapon_locked, npc)),
+        tostring(safe_call(npc.is_body_turning, npc)),
+        tostring(safe_call(npc.movement_enabled, npc)),
+        tostring(safe_call(npc.accessible, npc, npc:level_vertex_id())),
+        spot and sformat("%.1fm", pos:distance_to(spot)) or "none",
+        flee.vid and tostring(safe_call(npc.accessible, npc, flee.vid)) or "none",
+        pos.x, pos.y, pos.z)
+end
+
+
 -- [ Scheme ]--
 
 class "evaluator_nda_flee" (property_evaluator)
@@ -579,7 +638,9 @@ function evaluator_nda_flee:evaluate()
     local npc = self.object
     if not npc or not npc:alive() then return false end
     safe_call(watch_moving, npc)
-    return safe_call(flee_zone, npc) ~= nil
+    local zone = safe_call(flee_zone, npc)
+    if zone and is_debug_enabled() then safe_call(log_frozen, npc) end
+    return zone ~= nil
 end
 
 
@@ -595,6 +656,15 @@ function action_nda_flee:initialize()
     npc:movement_enabled(true)
     self.mental = npc:mental_state()
     self.vid = nil
+end
+
+local function is_animating(npc)
+    local storage = db.storage[npc:id()]
+    local mgr = storage and storage.state_mgr
+    for _, anim in pairs({ mgr and mgr.animation, mgr and mgr.animstate }) do
+        if anim.states.current_state ~= nil or anim.states.anim_marker ~= nil then return true end
+    end
+    return false
 end
 
 local function run_from(action, npc, zone)
@@ -629,8 +699,14 @@ local function run_from(action, npc, zone)
     end
 
     if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
+    npc_state[npc:id()].flee.vid = action.vid
     npc:set_dest_level_vertex_id(action.vid)
     state_mgr.set_state(npc, "panic", nil, nil, { look_position = action.dest }, { fast_set = true })
+    if not is_animating(npc) then
+        npc:set_body_state(move.standing)
+        npc:set_mental_state(anim.panic)
+        npc:set_movement_type(move.run)
+    end
     return true
 end
 
@@ -763,7 +839,6 @@ function configure_actions(npc, ini, scheme, section, stype, temp)
     if not temp.action then return end
     local manager = npc:motivation_action_manager()
     temp.action:add_precondition(world_property(xr_evaluators_id.sidor_wounded_base, false))
-    temp.action:add_precondition(world_property(xr_evaluators_id.wounded_exist, false))
     temp.wait:add_precondition(world_property(xr_evaluators_id.sidor_wounded_base, false))
 
     local daily = {

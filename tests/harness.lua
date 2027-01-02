@@ -37,8 +37,10 @@ function H.vec(x, y, z)
     return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, Vec)
 end
 
-local MOVE = { stand = 0, walk = 1, run = 2 }
+local MOVE = { stand = 0, walk = 1, run = 2, standing = 3, crouch = 4 }
+local ANIM = { danger = 0, free = 1, panic = 2 }
 H.move = MOVE
+H.anim = ANIM
 
 local IDS = {
     action_alife_planner = 2, action_combat_planner = 3, action_danger_planner = 4,
@@ -148,9 +150,11 @@ function Npc:level_vertex_id() return self._vertex or 1 end
 function Npc:direction() return self._dir or H.vec(1, 0, 0) end
 function Npc:mental_state() return self._mental or 0 end
 function Npc:set_mental_state(m) self._mental = m end
+function Npc:set_body_state(b) self._body = b end
 function Npc:set_desired_position() end
 function Npc:set_desired_direction() end
 function Npc:clear_animations() end
+function Npc:is_body_turning() return self._turning == true end
 function Npc:path_type() return self._path_type or 0 end
 function Npc:set_path_type(v) self._path_type = v end
 function Npc:set_dest_level_vertex_id(vid) self._dest = vid end
@@ -316,6 +320,7 @@ function H.new(opts)
     G.time_global = function() return w.now end
     G.vector = function() return H.vec() end
     G.move = MOVE
+    G.anim = ANIM
     G.stalker_ids = IDS
     G.cast_planner = function(a) return a end
     G.world_property = function(id, value) return { id = id, value = value } end
@@ -366,6 +371,7 @@ function H.new(opts)
     end
     G.game_object = { level_path = 1 }
     G.state_mgr = { set_state = function(npc, state) npc._state = state end }
+    G.state_mgr_weapon = { weapon_locked = function(npc) return npc._weapon_locked == true end }
     G.state_lib = { states = {
         idle = {}, guard = { movement = MOVE.stand }, patrol = { movement = MOVE.walk }, rush = { movement = MOVE.run },
     } }

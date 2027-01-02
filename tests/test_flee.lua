@@ -371,6 +371,7 @@ do
     flee.npc_add_precondition(scripted)
     t.ok(scripted.pre[flee.evaid] == false and scripted.pre[flee.wait_evaid] == false, "camp jobs wait for both")
     t.eq(act.pre[501], false, "a wounded NPC cannot run")
+    t.ok(act.pre[502] == nil and others[147].pre[flee.evaid] == false, "someone to help doesn't stop the run, the help waits for it")
 
     eva.object, act.object = npc, npc
     t.eq(eva:evaluate(), false, "idle without a hit")
@@ -694,6 +695,86 @@ do
         state[10] = { flee_window = w.now, flee_count = 3 }
     end })
     t.eq(st.flee, nil, "seeing it coming counts towards the three runs a minute")
+end
+
+do
+    local function told_to_run(opts)
+        opts = opts or {}
+        local w, flee, npc, ghost, state = setup()
+        w.G.db.storage[10] = { active_scheme = "walker", state_mgr = {
+            target_state = "panic",
+            planner = { initialized = function() return true end, current_action_id = function() return 4 end },
+            animation = { states = { current_state = "sit_2", anim_marker = 2 } },
+            animstate = { states = {} },
+        } }
+        if opts.setup then opts.setup(w, npc) end
+        w:clear_log()
+        flee.start_flee(npc, ghost)
+        local act = runner(w, flee, npc)
+        npc.motivation_action_manager = nil
+        act:initialize()
+        act:execute()
+        local eva = flee.evaluator_nda_flee("eva")
+        eva.object = npc
+        for i = 1, opts.ticks or 11 do
+            if opts.each then opts.each(npc, i) end
+            eva:evaluate()
+            w:advance(100)
+        end
+        return w, state[10].flee, npc
+    end
+
+    local w = told_to_run()
+    t.eq(w:count("%[FROZEN%] %[npc%] hasn't moved"), 2, "someone told to run who stays put is logged twice a second")
+    t.eq(w:count("hasn't moved 0.5s into running from %[ghost1%]"), 1, "starting half a second in")
+    t.eq(w:count("step=4 anim=sit_2/2 animstate=none/free weapon_locked=false turning=false"), 2, "with what is holding them")
+    t.eq(w:count("spot=%d+%.%dm spot_ok=true"), 2, "and whether they have somewhere to go")
+    t.eq(told_to_run({ each = function(npc, i) npc._pos = vec(2 + i * 0.3, 0, 0) end }):count("FROZEN"), 0, "but not someone who runs")
+    t.eq(told_to_run({ setup = function(w) w.G.db.storage[10] = nil end }):count("FROZEN"), 2, "a stalker without a state manager is fine")
+    t.eq(told_to_run():count("PCALL_FAIL"), 0, "without errors")
+    t.eq(told_to_run({ setup = function(w)
+        w.settings.debug_mode = false
+        w:mod("core").update_mcm_cache()
+    end }):count("FROZEN"), 0, "nothing with Debug Mode off")
+end
+
+do
+    local function run(anim, animstate, mgr)
+        local w, flee, npc, ghost = setup()
+        npc._turning, npc._mental, npc._body, npc._move = true, H.anim.free, H.move.crouch, H.move.walk
+        w.G.db.storage[10] = { active_scheme = "walker", state_mgr = mgr ~= false and {
+            animation = { states = anim or {} }, animstate = { states = animstate or {} },
+        } or nil }
+        flee.start_flee(npc, ghost)
+        local act = runner(w, flee, npc)
+        act:initialize()
+        act:execute()
+        return npc, act, w
+    end
+
+    local npc, act, w = run()
+    t.eq(npc._state, "panic", "a stalker who is still turning is told to panic")
+    t.eq(npc._mental, H.anim.panic, "and panics without finishing the turn")
+    t.eq(npc._move, H.move.run, "already running")
+    t.eq(npc._body, H.move.standing, "and upright")
+    act:finalize()
+    t.ok(npc._mental == H.anim.free and npc._move == H.move.walk, "afterwards it calms down")
+
+    npc = run({ current_state = "sit_2" })
+    t.ok(npc._state == "panic" and npc._move == H.move.walk, "someone sitting gets up before running")
+    t.eq(npc._mental, H.anim.free, "and isn't rushed")
+    npc = run({ anim_marker = 2 })
+    t.eq(npc._move, H.move.walk, "so does someone in the middle of getting up")
+    npc = run(nil, { current_state = "sit" })
+    t.eq(npc._move, H.move.walk, "or settled in a pose")
+
+    npc, act, w = run({ current_state = "sit_2" })
+    w.G.db.storage[10].state_mgr.animation.states.current_state = nil
+    act:execute()
+    t.eq(npc._move, H.move.run, "and runs once the animation is over")
+    npc, act, w = run(nil, nil, false)
+    t.eq(npc._move, H.move.run, "a stalker without a state manager runs too")
+    t.eq(w:count("PCALL_FAIL"), 0, "without errors")
 end
 
 t.done()
