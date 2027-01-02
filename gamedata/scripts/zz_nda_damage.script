@@ -216,6 +216,12 @@ function on_anomaly_before_activate(zone, obj, flags)
     st.took_damage = true
     contact.moving = moving
     st.last_anomaly = contact
+    st.known_anomalies = st.known_anomalies or {}
+    local mem = st.known_anomalies[contact.name]
+    if not (mem and mem.detected) then
+        dbg_log("LEARN", "[%s] now knows [%s] from walking into it", obj:name() or "?", contact.name)
+    end
+    st.known_anomalies[contact.name] = { last_seen = time_global(), detected = true }
     if is_debug_enabled() then count_entry(obj, st) end
 end
 

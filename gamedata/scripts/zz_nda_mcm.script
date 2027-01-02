@@ -23,6 +23,7 @@ local defaults = {
     restrictions_ignore_radius = true,
     anomaly_memory_decay = 60,
     shared_squad_memory = true,
+    squad_share_radius = 30,
     active_during_surge = false,
     legacy_anomaly_ignores = true,
 
@@ -51,6 +52,8 @@ local defaults = {
     walking_miss_multiplier = 0.6,
     running_miss_multiplier = 1.2,
     combat_miss_multiplier = 1.5,
+    fire_miss_multiplier = 0.7,
+    gravity_miss_multiplier = 1.3,
 
     -- ranks
     rank_novice_miss_chance = 70,
@@ -101,13 +104,42 @@ local defaults = {
 
 local PRESETS = {
     conservative = {},
-    sandbox = {
+    realistic = {
         bubble_enabled = false,
         combat_only_damage = false,
         walking_immunity = false,
         standing_immunity = false,
         kill_rate_limit = false,
         active_during_surge = true,
+        standing_miss_multiplier = 0.5,
+        walking_miss_multiplier = 1.0,
+        squad_share_radius = 15,
+        base_detection_radius = 20,
+        rank_novice_miss_chance = 75,
+        rank_trainee_miss_chance = 65,
+        rank_experienced_miss_chance = 55,
+        rank_professional_miss_chance = 45,
+        rank_veteran_miss_chance = 35,
+    },
+    deadly = {
+        bubble_enabled = false,
+        combat_only_damage = false,
+        walking_immunity = false,
+        standing_immunity = false,
+        kill_rate_limit = false,
+        active_during_surge = true,
+        shared_squad_memory = false,
+        base_detection_radius = 15,
+        standing_miss_multiplier = 0.5,
+        walking_miss_multiplier = 1.0,
+        running_miss_multiplier = 1.4,
+        combat_miss_multiplier = 1.6,
+        rank_novice_miss_chance = 85,
+        rank_trainee_miss_chance = 75,
+        rank_experienced_miss_chance = 60,
+        rank_professional_miss_chance = 50,
+        rank_veteran_miss_chance = 40,
+        rank_expert_miss_chance = 25,
     },
 }
 
@@ -130,14 +162,16 @@ assign_page("debug",     { "debug_mode", "verbose_debug", "show_debug_anomalies"
                            "clear_avoid_restrictors", "legacy_anomaly_ignores" })
 assign_page("detection", { "base_detection_radius", "cache_rebuild_delay", "anomaly_state_refresh",
                            "bubble_enabled", "bubble_radius", "restrictions_ignore_radius",
-                           "anomaly_memory_decay", "shared_squad_memory", "active_during_surge" })
+                           "anomaly_memory_decay", "shared_squad_memory", "squad_share_radius",
+                           "active_during_surge" })
 assign_page("avoidance", { "npc_stuck_timeout", "engine_avoidance",
                            "block_corpse_loot_in_anomalies", "keep_camps_clear" })
 assign_page("damage",    { "enable_armor_damage_mult", "immune_zero_miss_chance", "combat_only_damage",
                            "walking_immunity", "standing_immunity", "safe_grace_period",
                            "block_anomalies_on_corpses" })
 assign_page("movement",  { "standing_miss_multiplier", "walking_miss_multiplier",
-                           "running_miss_multiplier", "combat_miss_multiplier" })
+                           "running_miss_multiplier", "combat_miss_multiplier",
+                           "fire_miss_multiplier", "gravity_miss_multiplier" })
 assign_page("ranks",     { "rank_novice_miss_chance", "rank_trainee_miss_chance", "rank_experienced_miss_chance",
                            "rank_professional_miss_chance", "rank_veteran_miss_chance", "rank_expert_miss_chance",
                            "rank_master_miss_chance", "rank_legend_miss_chance" })
@@ -240,8 +274,12 @@ function apply_preset_conservative(gui)
     apply_preset(gui, "conservative")
 end
 
-function apply_preset_sandbox(gui)
-    apply_preset(gui, "sandbox")
+function apply_preset_realistic(gui)
+    apply_preset(gui, "realistic")
+end
+
+function apply_preset_deadly(gui)
+    apply_preset(gui, "deadly")
 end
 
 
@@ -294,7 +332,8 @@ function on_mcm_load()
                 { id = "preset_header", type = "title", text = "ui_mcm_nda_preset_header", align = "l" },
                 { id = "preset_note", type = "desc", text = "ui_mcm_nda_preset_note" },
                 { id = "preset_conservative", type = "button", functor_ui = { apply_preset_conservative } },
-                { id = "preset_sandbox", type = "button", functor_ui = { apply_preset_sandbox } },
+                { id = "preset_realistic", type = "button", functor_ui = { apply_preset_realistic } },
+                { id = "preset_deadly", type = "button", functor_ui = { apply_preset_deadly } },
             }),
 
             category("grp_detection", "ui_mcm_nda_group_detection_title", {
@@ -307,6 +346,7 @@ function on_mcm_load()
                     check("restrictions_ignore_radius"),
                     track("anomaly_memory_decay", 0, 120, 10),
                     check("shared_squad_memory"),
+                    track("squad_share_radius", 5, 50, 5),
                     check("active_during_surge"),
                 }),
 
@@ -333,7 +373,9 @@ function on_mcm_load()
                     track("standing_miss_multiplier", 0.1, 1.0, 0.1),
                     track("walking_miss_multiplier", 0.1, 1.5, 0.1),
                     track("running_miss_multiplier", 0.5, 2.0, 0.1),
-                    track("combat_miss_multiplier", 1.0, 5.0, 0.5),
+                    track("combat_miss_multiplier", 1.0, 5.0, 0.1),
+                    track("fire_miss_multiplier", 0.1, 2.0, 0.1),
+                    track("gravity_miss_multiplier", 0.1, 2.0, 0.1),
                 }),
             }),
 

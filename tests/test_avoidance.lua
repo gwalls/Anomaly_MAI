@@ -392,6 +392,21 @@ do
 end
 
 do
+    local random = math.random
+    math.random = function() return 50 end
+    local w, avoid, state = setup({ rank_novice_miss_chance = 50, running_miss_multiplier = 1.0 })
+    math.random = random
+    for _, a in ipairs(w:mod("cache").get_anomalies()) do
+        a.section = a.name == "zone_near" and "zone_mine_thermal_weak" or "zone_mine_gravitational_weak"
+    end
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(20, 0, 0), move = MOVE.run })
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].known_anomalies.zone_near.detected, true, "a fire anomaly is noticed on a roll")
+    t.eq(state[10].known_anomalies.zone_far.detected, false, "that misses a gravity anomaly")
+    t.eq(w:count("detected %[zone_near%] %(roll 50 > 35%%%)"), 1, "the log shows the odds it used")
+end
+
+do
     local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
     local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.run })
     npc._enemy = {}
@@ -423,6 +438,43 @@ do
     avoid.update_npc_restrictions(npc, 30)
     t.eq(state[10].push_through, nil, "the sprint ends clear of the zone")
     t.eq(w:count("cleared %(out of damage AoE%)"), 1, "and says so")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.run })
+    npc._inside = true
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].known_anomalies.zone_far.detected, false, "the second zone was missed")
+
+    touch(w, w.near, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    npc._pos = vec(35, 0, 1)
+    touch(w, w.far, npc)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(state[10].known_anomalies.zone_far.detected, true, "a second zone that hits is remembered too")
+    t.eq(w:count("now knows %[zone_far%]"), 1, "and logged")
+    touch(w, w.far, npc)
+    t.eq(w:count("now knows %[zone_far%]"), 1, "once")
+
+    npc._pos = vec(22, 0, 12)
+    npc._inside = false
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions():find("zone_far", 1, true) ~= nil, true, "and is avoided from then on")
+end
+
+do
+    local w, avoid, state = setup({ rank_novice_miss_chance = 100 })
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), move = MOVE.run })
+    avoid.update_npc_restrictions(npc, 30)
+    touch(w, w.near, npc)
+    touch(w, w.far, npc)
+    t.ok(state[10].known_anomalies.zone_near.detected and state[10].known_anomalies.zone_far.detected,
+        "two zones hitting between checks are both remembered")
+
+    state[10] = { push_through = true }
+    touch(w, w.far, npc)
+    t.eq(state[10].known_anomalies.zone_far.detected, true, "so is one that hits during a sprint")
 end
 
 do
@@ -512,6 +564,9 @@ do
     t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), false, "a squadmate too far away can't tell")
     scout._pos = vec(0, 0, 32)
     t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), true, "one 30 m away can")
+    w.settings.squad_share_radius = 15
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), false, "unless the sharing range is shorter")
+    w.settings.squad_share_radius = nil
     avoid.update_npc_restrictions(mate, 30)
     t.eq(mate:in_restrictions(), "zone_near", "a squadmate adopts the discovery without rolling")
     scout._pos = vec(0, 0, 200)

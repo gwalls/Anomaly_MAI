@@ -24,8 +24,8 @@ local zone_contains = zz_nda_cache.zone_contains
 local is_wounded = zz_nda_npc.is_wounded
 local can_evade = zz_nda_npc.can_evade
 local get_running_miss_chance = zz_nda_npc.get_running_miss_chance
-local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
-local get_movement_state_multiplier = zz_nda_npc.get_movement_state_multiplier
+local get_base_miss = zz_nda_npc.get_base_miss
+local miss_for_anomaly = zz_nda_npc.miss_for_anomaly
 
 evaid = 188731
 actid = 188731
@@ -252,8 +252,7 @@ local function notices(npc, st, zone, now)
     end
     if mem then return false end
 
-    local miss = math.floor(get_rank_miss_chance(npc) * get_movement_state_multiplier(npc))
-    miss = math.max(0, math.min(100, miss))
+    local miss = miss_for_anomaly(get_base_miss(npc), zone:section())
     local roll = math.random(1, 100)
     local seen = roll > miss
     remember(st, zone, now, seen)

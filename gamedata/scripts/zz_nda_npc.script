@@ -274,6 +274,25 @@ function get_movement_state_multiplier(npc)
     return 1.0
 end
 
+local TYPE_DEFAULTS = { fire_miss_multiplier = 0.7, gravity_miss_multiplier = 1.3 }
+
+function get_type_multiplier(section)
+    for key, patterns in pairs(zz_nda_anomalies_settings.nda_miss_multiplier_anom) do
+        for i = 1, #patterns do
+            if section:find(patterns[i], 1, true) then return get_mcm_setting(key, TYPE_DEFAULTS[key]) end
+        end
+    end
+    return 1.0
+end
+
+function get_base_miss(npc)
+    return get_rank_miss_chance(npc) * get_movement_state_multiplier(npc)
+end
+
+function miss_for_anomaly(base_miss, section)
+    return math.max(0, math.min(100, math.floor(base_miss * get_type_multiplier(section or ""))))
+end
+
 function get_running_miss_chance(npc)
     local multiplier = safe_call(npc.best_enemy, npc) and get_mcm_setting("combat_miss_multiplier", 1.5)
         or get_mcm_setting("running_miss_multiplier", 1.3)

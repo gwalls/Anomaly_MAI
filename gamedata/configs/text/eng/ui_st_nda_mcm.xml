@@ -38,11 +38,17 @@
     <string id="ui_mcm_nda_preset_conservative_desc">
         <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. Few extra bodies to loot. These are the default values.</text>
     </string>
-    <string id="ui_mcm_nda_preset_sandbox">
-        <text>Sandbox preset</text>
+    <string id="ui_mcm_nda_preset_realistic">
+        <text>Realistic preset</text>
     </string>
-    <string id="ui_mcm_nda_preset_sandbox_desc">
-        <text>Anomalies are lethal at all times for every loaded NPC who isn't protected: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. The mod also stays active during emissions. Sin, Monolith, companions, traders and story characters stay immune. Expect noticeably more dead stalkers.</text>
+    <string id="ui_mcm_nda_preset_realistic_desc">
+        <text>Anomalies are lethal at all times for every loaded NPC who isn't protected: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. Every rank up to Veteran also misses more anomalies, most of all when walking or standing. NPCs notice them from 20m instead of 30m and only warn squadmates within 15m. The mod also stays active during emissions. Sin, Monolith, companions, traders and story characters stay immune. Expect noticeably more dead stalkers.</text>
+    </string>
+    <string id="ui_mcm_nda_preset_deadly">
+        <text>Deadly Zone preset</text>
+    </string>
+    <string id="ui_mcm_nda_preset_deadly_desc">
+        <text>Everything in the Realistic preset, and NPCs are worse at noticing anomalies. Squadmates don't warn each other, anomalies are only noticed from 15m, and every rank up to Expert misses more of them, especially when running or fighting. Armor still protects, and NPCs still try to escape once they are hurt. Expect the most dead stalkers, and the most bodies to loot.</text>
     </string>
     <string id="ui_mcm_nda_debug_title">
         <text>Debug Settings</text>
@@ -54,7 +60,7 @@
         <text>Damage Settings</text>
     </string>
     <string id="ui_mcm_nda_movement_title">
-        <text>Movement State Multipliers</text>
+        <text>Miss Chance Multipliers</text>
     </string>
     <string id="ui_mcm_nda_rank_title">
         <text>Rank Base Miss Chance (%)</text>
@@ -163,7 +169,14 @@
         <text>Shared Squad Memory</text>
     </string>
     <string id="ui_mcm_nda_shared_squad_memory_desc">
-        <text>When one squad member detects an anomaly, squadmates within 30m route around it too, without each rolling to notice it. Squadmates further away have to notice it themselves. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
+        <text>When one squad member detects an anomaly, squadmates within the Squad Sharing Range route around it too, without each rolling to notice it. Squadmates further away have to notice it themselves. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
+    </string>
+
+    <string id="ui_mcm_nda_squad_share_radius">
+        <text>Squad Sharing Range (m)</text>
+    </string>
+    <string id="ui_mcm_nda_squad_share_radius_desc">
+        <text>How close squadmates have to be to learn about an anomaly from each other. Lower = squads miss more anomalies. Only used when Shared Squad Memory is on. Default: 30m</text>
     </string>
 
     <string id="ui_mcm_nda_legacy_anomaly_ignores">
@@ -264,6 +277,20 @@
         <text>Miss chance multiplier when NPC is running. Higher = more likely to miss anomalies. Default: 1.2x</text>
     </string>
     
+    <string id="ui_mcm_nda_fire_miss_multiplier">
+        <text>Fire Anomalies</text>
+    </string>
+    <string id="ui_mcm_nda_fire_miss_multiplier_desc">
+        <text>Extra miss chance multiplier for fire anomalies and fireballs, which are easier to see. Applied on top of the movement multipliers. 1.0 = same as any other anomaly. Default: 0.7x</text>
+    </string>
+
+    <string id="ui_mcm_nda_gravity_miss_multiplier">
+        <text>Gravity Anomalies</text>
+    </string>
+    <string id="ui_mcm_nda_gravity_miss_multiplier_desc">
+        <text>Extra miss chance multiplier for gravity anomalies and steam vents, which are harder to see. Applied on top of the movement multipliers. 1.0 = same as any other anomaly. Default: 1.3x</text>
+    </string>
+
     <string id="ui_mcm_nda_combat_miss_multiplier">
         <text>Combat</text>
     </string>
@@ -489,7 +516,7 @@
         <text>Avoidance Settings</text>
     </string>
     <string id="ui_mcm_nda_squad_note">
-        <text>Squad members share what they detect. Each one gets their own chance to notice an anomaly, and once one of them does, squadmates within 30m avoid it too. So the more members a squad has nearby, the better its chance of detecting an anomaly. Needs Shared Squad Memory and Anomaly Memory, both on the Detection Settings page.</text>
+        <text>Squad members share what they detect. Each one gets their own chance to notice an anomaly, and once one of them does, squadmates within the Squad Sharing Range avoid it too. So the more members a squad has nearby, the better its chance of detecting an anomaly. Needs Shared Squad Memory and Anomaly Memory, both on the Detection Settings page.</text>
     </string>
 
     <string id="ui_mcm_nda_npc_stuck_timeout">

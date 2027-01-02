@@ -147,6 +147,22 @@ plain._enemy = {}
 t.eq(npc.get_running_miss_chance(plain), 90, "combat odds in a fight")
 plain._enemy = nil
 
+for section, want in pairs({
+    zone_mine_thermal_average = 0.7, zone_zharka_static_strong = 0.7, zone_zhar = 0.7, fireball_zone = 0.7,
+    zone_mine_gravitational_weak = 1.3, zone_mosquito_bald_strong = 1.3, zone_mine_springboard = 1.3,
+    zone_mine_steam_weak = 1.3, zone_mine_electric_average = 1.0, zone_witches_galantine = 1.0,
+    zone_mine_acidic_weak = 1.0, zone_mine_chemical_average = 1.0, zone_mine_ghost = 1.0,
+}) do
+    t.eq(npc.get_type_multiplier(section), want, "type multiplier of " .. section)
+end
+t.eq(npc.miss_for_anomaly(60, "zone_mine_thermal_weak"), 42, "fire is easier to notice")
+t.eq(npc.miss_for_anomaly(60, "zone_mine_gravitational_weak"), 78, "gravity is harder")
+t.eq(npc.miss_for_anomaly(105, "zone_mine_gravitational_weak"), 100, "never above 100%")
+t.eq(npc.miss_for_anomaly(60, nil), 60, "an unknown type uses the plain miss chance")
+w.settings.fire_miss_multiplier = 1.0
+t.eq(npc.miss_for_anomaly(60, "zone_mine_thermal_weak"), 60, "the multiplier follows its option")
+w.settings.fire_miss_multiplier = nil
+
 t.eq(npc.move_name(MOVE.stand), "stand", "move name stand")
 t.eq(npc.move_name(99), "?", "unknown move name")
 

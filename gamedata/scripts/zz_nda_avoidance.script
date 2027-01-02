@@ -5,8 +5,6 @@ local tostring = tostring
 local sformat = string.format
 local tinsert = table.insert
 local mfloor = math.floor
-local mmax = math.max
-local mmin = math.min
 local mrand = math.random
 
 local safe_call = zz_nda_core.safe_call
@@ -32,8 +30,8 @@ local is_travelling = zz_nda_npc.is_travelling
 local is_safe_immune_state = zz_nda_npc.is_safe_immune_state
 local should_add_restrictions = zz_nda_npc.should_add_restrictions
 local can_evade = zz_nda_npc.can_evade
-local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
-local get_movement_state_multiplier = zz_nda_npc.get_movement_state_multiplier
+local get_base_miss = zz_nda_npc.get_base_miss
+local miss_for_anomaly = zz_nda_npc.miss_for_anomaly
 local npc_inside_anomaly = zz_nda_npc.npc_inside_anomaly
 local move_name = zz_nda_npc.move_name
 local engine_action_name = zz_nda_npc.engine_action_name
@@ -111,9 +109,7 @@ function begin_tick(cache_by_name)
     tick_cache_by_name = cache_by_name
 end
 
-local SHARE_DIST = 30
-
--- True if a squadmate within SHARE_DIST has a FRESH detected=true record for `anom_name` -- i.e. it
+-- True if a squadmate within squad_share_radius has a FRESH detected=true record for `anom_name` -- i.e. it
 -- has already discovered this anomaly and its memory hasn't decayed yet. Lets the squad pool
 -- discoveries: one member's detection routes the rest around the field without each re-rolling.
 -- Reads squadmates' own npc_state memory directly (no broadcast table); only meaningful while
@@ -122,9 +118,10 @@ function squad_knows_anomaly(npc, anom_name, current_time, decay_ms)
     local squad = safe_call(get_object_squad, npc)
     if not squad then return false end
     local self_id, pos = npc:id(), npc:position()
+    local share_dist = get_mcm_setting("squad_share_radius", 30)
     for member in squad:squad_members() do
         local mate = member.id ~= self_id and level.object_by_id(member.id)
-        if mate and pos:distance_to(mate:position()) <= SHARE_DIST then
+        if mate and pos:distance_to(mate:position()) <= share_dist then
             local mst = npc_state[member.id]
             local mem = mst and mst.known_anomalies and mst.known_anomalies[anom_name]
             if mem and mem.detected and (current_time - mem.last_seen) <= decay_ms then
@@ -465,18 +462,14 @@ function update_npc_restrictions(npc, detection_radius)
         if is_debug_enabled() then log_contact_state(npc, st, npc_pos, current_time) end
         -- Discover-on-contact: a FIRST hit makes this NPC a victim, not a fugitive. Mark it
         -- (st.contacted -> it now FEELS via the feel rule below, so it has the engine back-away
-        -- as a real fallback), force the zone that hit it into memory, and HOLD -- fall through
-        -- to routing/feel instead of blind-sprinting deeper. The engine back-away is what walks
+        -- as a real fallback) and HOLD -- fall through to routing/feel instead of blind-sprinting
+        -- deeper. The engine back-away is what walks
         -- it out and keeps the zone blocked for it, so sprint only once hits have gone on for
         -- CONTACT_HOLD_MS (the back-away failed), after PARKED_HOLD_MS for an NPC parked out of
         -- combat while the engine still has it inside the zone (nothing is moving it), or at
         -- once for an NPC that has no feel. One on a route runs clear of the zone instead.
         if not st.contacted then
             st.contacted = true
-            if st.last_anomaly and st.last_anomaly.name then
-                st.known_anomalies = st.known_anomalies or {}
-                st.known_anomalies[st.last_anomaly.name] = { last_seen = current_time, detected = true }
-            end
             dbg_log("PUSH_THROUGH", "[%s] first contact -> discovered [%s], holding (feel/route)",
                 npc:name() or "?", st.last_anomaly and st.last_anomaly.name or "?")
             -- fall through to detection/restriction/feel: the victim now feels + routes
@@ -506,16 +499,13 @@ function update_npc_restrictions(npc, detection_radius)
         return
     end
 
-    local miss_chance = get_rank_miss_chance(npc)
-    local state_mult = get_movement_state_multiplier(npc)
-    local final_miss = mfloor(miss_chance * state_mult)
-    final_miss = mmax(0, mmin(100, final_miss))
+    local base_miss = get_base_miss(npc)
 
     -- Immune movement state (walking/standing, per their toggles) + not in combat =
     -- guaranteed detection (0 miss): always restrict/avoid every nearby anomaly.
     -- Pairs with the no-damage rule in should_enable_anomaly_damage.
     if is_safe_immune_state(npc) then
-        final_miss = 0
+        base_miss = 0
         st.last_safe_time = current_time   -- feeds the running grace window (should_enable_anomaly_damage)
     end
 
@@ -592,7 +582,7 @@ function update_npc_restrictions(npc, detection_radius)
                     tostring(safe_call(npc.best_enemy, npc) ~= nil),
                     move_name(safe_call(npc.movement_type, npc)))
             end
-        elseif immune_zero and final_miss <= 0 then
+        elseif immune_zero and base_miss < 1 then
             tinsert(detected, anom.name)
             if mem_on then known[anom.name] = { last_seen = current_time, detected = true } end
         else
@@ -613,16 +603,16 @@ function update_npc_restrictions(npc, detection_radius)
                 -- Personal fresh miss, no squad knowledge: keep skipping it, no re-roll.
             else
                 -- First sighting (or forgotten since): roll once.
-                local roll = mrand(1, 100)
-                local hit = roll > final_miss
+                local roll, miss = mrand(1, 100), miss_for_anomaly(base_miss, anom.section)
+                local hit = roll > miss
                 if mem_on then known[anom.name] = { last_seen = current_time, detected = hit } end
                 if hit then
                     tinsert(detected, anom.name)
                     dbg_log("DETECT", "[%s] (%s) detected [%s] (roll %d > %d%%)",
-                        npc:name() or "?", rank, anom.name, roll, final_miss)
+                        npc:name() or "?", rank, anom.name, roll, miss)
                 else
                     dbg_verbose("DETECT", "[%s] (%s) missed [%s] (roll %d <= %d%%)",
-                        npc:name() or "?", rank, anom.name, roll, final_miss)
+                        npc:name() or "?", rank, anom.name, roll, miss)
                 end
             end
         end

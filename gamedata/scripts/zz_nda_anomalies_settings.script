@@ -92,6 +92,16 @@ nda_moving_anom = {
     "fireball_",
 }
 
+-- How hard a kind of anomaly is to notice. Each key is the MCM option that multiplies the miss
+-- chance for the section patterns listed under it. Anything else uses the plain miss chance.
+nda_miss_multiplier_anom = {
+    fire_miss_multiplier = { "thermal", "zhar", "fireball", "torrid" },
+    gravity_miss_multiplier = {
+        "gravi", "mosquito_bald", "springboard", "vortex", "zone_mine_blast",
+        "zone_mine_steam", "zone_mine_vapour",
+    },
+}
+
 -- Gated behind the MCM "Legacy hardcoded ignores" toggle (default on). These are
 -- per-location fields hardcoded when avoidance could not safely route around them.
 -- Test the new pipeline at each site before relying on the toggle being off.

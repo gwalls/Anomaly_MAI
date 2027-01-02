@@ -6,7 +6,7 @@ This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which i
 
 ## What the mod does
 
-- **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank and on whether they are standing, walking, running or fighting. By default, a stalker who is calmly walking or standing always notices.
+- **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank, on whether they are standing, walking, running or fighting, and on the anomaly: fire is easier to see, gravity harder. By default, a stalker who is calmly walking or standing always notices.
 - **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout, its highest-ranked member, who probes with bolts.
 - **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever sees one coming, or is hit by one, runs clear of it and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
 - **Damage.** Anomalies can hurt and kill stalkers, who cry out as they do when shot. Outfits and helmets protect stalkers as well as they would protect you, higher ranks shrug off a little more, and a kill limit prevents mass die-offs.
@@ -25,7 +25,7 @@ The first chart runs about every 2 seconds for every active stalker. A touch can
 flowchart TD
     start(["Within 30 m of an anomaly"]) --> avoids{{"Do they avoid anomalies at all?"}}
     avoids -- No --> normal["Carry on as normal"]
-    avoids -- Yes --> notices{{"Do they notice it?<br/>One roll, by rank and movement.<br/>If a squadmate within 30 m knows, they know."}}
+    avoids -- Yes --> notices{{"Do they notice it?<br/>One roll, by rank, movement<br/>and type of anomaly.<br/>If a squadmate within 30 m knows, they know."}}
     notices -- No --> unaware["Unaware for up to a minute"]
     notices -- Yes --> around["Walk around it.<br/>The squad scout throws bolts."]
     around --> stuck{{"No progress for 40 seconds?"}}
@@ -51,7 +51,7 @@ flowchart TD
     patrol -- No --> still
 ```
 
-With the default settings an anomaly can only hurt someone who is fighting, is within 150 m of you, and isn't protected by the kill limit. The Sandbox preset removes all three conditions.
+With the default settings an anomaly can only hurt someone who is fighting, is within 150 m of you, and isn't protected by the kill limit. The Realistic and Deadly Zone presets remove all three conditions.
 
 ### Near one that moves
 
@@ -105,18 +105,18 @@ The damage rules, kill limits, heal and loot guards and most of the settings are
 | A guard or camper is hit by an anomaly | Stays at their post | Gets out |
 | A stalker on patrol is hit by an anomaly | Can keep following the route through it | Leaves the route and backs out, and runs well clear if the route keeps leading back in |
 | A stalker fails to notice an anomaly | Gets another chance about every 2 seconds | Stays unaware of it for up to a minute, unless they get hit or a squadmate nearby notices it |
-| One squad member notices an anomaly | Only that stalker avoids it | Every squadmate within 30 m avoids it |
+| One squad member notices an anomaly | Only that stalker avoids it | Every squadmate within 30 m avoids it (15 m with the Realistic preset, no sharing with Deadly Zone) |
 | Bolt throwing | Any stalker, but only where anomalies are sparse | The squad's highest-ranked member and anyone who was just hit, in dense fields too |
 | Veterans and higher ranks | Miss few anomalies; masters and legends are immune to damage | Make more mistakes, and nobody is immune because of rank |
 | A stalker stuck near an anomaly | Runs through after 20 seconds, even if they were only fighting or standing around | Runs through after 40 seconds of trying to get somewhere |
 | Wounded stalkers | Can be ordered to run | Left alone until they are helped |
 
-Overall, stalkers make more believable mistakes and are better at surviving them. With the default settings they still only take anomaly damage while fighting, as in v3.0, so you shouldn't find many extra bodies to loot. For a deadlier Zone, use the Sandbox preset.
+Overall, stalkers make more believable mistakes and are better at surviving them. With the default settings they still only take anomaly damage while fighting, as in v3.0, so you shouldn't find many extra bodies to loot. For a more dangerous Zone, use the Realistic or Deadly Zone preset.
 
 ### Settings
 
-- **Presets.** *Conservative* is the default. *Sandbox* makes anomalies dangerous at all times, with no kill limit and no distance limit around the player.
-- **Shared Squad Memory**, on by default, can be turned off.
+- **Presets.** *Conservative* is the default. *Realistic* makes anomalies dangerous at all times, with no kill limit and no distance limit around the player. Every rank up to Veteran also misses more of them, most of all when walking or standing. Stalkers notice them from 20 m instead of 30 m and only warn squadmates within 15 m. *Deadly Zone* goes further: squadmates don't warn each other, anomalies are only noticed from 15 m, and every rank up to Expert misses even more of them.
+- **Shared Squad Memory**, on by default, can be turned off. **Squad Sharing Range** sets how close squadmates have to be.
 - **Stay Active During Emissions**, off by default. When it's off, the mod pauses during emissions and psi storms, as in v3.0.
 - **Keep Anomalies Off Campfires**, on by default. Anomalies already on a map stay until you come back to it after an emission.
 - The menu is grouped into Detection and Damage pages. Settings you saved in v3.0 carry over.

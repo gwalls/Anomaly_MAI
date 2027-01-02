@@ -620,6 +620,12 @@ do
     t.eq(st.flee, nil, "one that fails the roll walks on")
     t.eq(w.rolls, 1, "and rolls once per approach")
     t.eq(w:count("didn't notice %[ghost1%] coming %(roll 49 <= 49%%%)"), 1, "which is logged")
+    w, flee, npc, ghost, st = approach({ roll = 49, setup = function(world, _, zone)
+        world.params["fireball_zone|class"] = "ZS_MBALD"
+        zone._section = "fireball_zone"
+    end })
+    t.eq(w:count("noticed %[ghost1%] coming %(roll 49 > 34%%%)"), 1, "a fireball is easier to notice")
+    w, flee, npc, ghost, st = approach({ roll = 49 })
     t.eq(flee.start_flee(npc, ghost), true, "it still runs when touched")
     t.eq(st.known_anomalies.ghost1.detected, true, "and knows about it from then on")
 
