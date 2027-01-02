@@ -155,7 +155,7 @@ The chance (%) that a stalker on their own notices an anomaly when **walking / r
 
 In Conservative and Realistic, squadmates nearby share what they notice, so a squad's odds are better than these.
 
-The [detection chances spreadsheet](https://docs.google.com/spreadsheets/d/1dHQrwM5JwFEo5leo4NzJjmStmXrm90Z5JTi6ONKOMCY/edit?usp=sharing) (view only) has the formulas behind these numbers, the odds for a whole squad, and a comparison between presets. To switch presets or try your own numbers, open it and choose **File > Make a copy**.
+The [detection chances spreadsheet](https://docs.google.com/spreadsheets/d/1dHQrwM5JwFEo5leo4NzJjmStmXrm90Z5JTi6ONKOMCY/edit?usp=sharing) (view only) has the formulas behind these numbers, the odds for a whole squad, and a comparison between presets. To switch presets or try your own numbers, [make your own copy](https://docs.google.com/spreadsheets/d/1dHQrwM5JwFEo5leo4NzJjmStmXrm90Z5JTi6ONKOMCY/copy), which needs a Google account.
 
 ### Under the hood
 
