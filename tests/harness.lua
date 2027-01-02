@@ -44,7 +44,7 @@ local IDS = {
     action_alife_planner = 2, action_combat_planner = 3, action_danger_planner = 4,
     action_gather_items = 5, action_death_planner = 6, action_anomaly_planner = 7,
     detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40, property_alive = 41,
-    property_enemy = 42, property_danger = 43,
+    property_enemy = 42, property_danger = 43, sound_injuring = 2,
 }
 H.ids = IDS
 
@@ -142,6 +142,7 @@ function Npc:in_restrictions() return table.concat(self._restr, ",") end
 function Npc:accessible() return self._accessible ~= false end
 function Npc:inside_anomaly() return self._inside == true end
 function Npc:item_in_slot(slot) return self._worn and self._worn[slot] end
+function Npc:play_sound(sound) self._sounds = self._sounds or {}; table.insert(self._sounds, sound) end
 function Npc:get_visual_name() return self._visual or "actors\\stalker_test\\stalker_test" end
 function Npc:level_vertex_id() return self._vertex or 1 end
 function Npc:direction() return self._dir or H.vec(1, 0, 0) end

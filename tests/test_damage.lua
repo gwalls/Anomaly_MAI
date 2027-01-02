@@ -232,4 +232,40 @@ do
     t.eq(shit.power, 1, "nothing changes when the option is off")
 end
 
+do
+    local w, damage, npc, hit = armored()
+    local zone = w:anomaly({ id = 1, name = "z", section = "zone_something_new" })
+    local cry = w.G.stalker_ids.sound_injuring
+    local function burn(who, power, kind, from)
+        damage.on_npc_before_hit(who, { draftsman = from or zone, power = power, type = kind or hit.burn }, 0, {})
+        return who._sounds and #who._sounds or 0
+    end
+
+    local victim = npc(10, "stalker_suit")
+    t.eq(burn(victim, 1), 1, "a stalker hurt by an anomaly cries out")
+    t.eq(victim._sounds[1], cry, "with the sound the game uses for gunshots")
+    t.eq(burn(victim, 1), 1, "not on every hit")
+    w:advance(3000)
+    t.eq(burn(victim, 1), 2, "but again after a few seconds")
+
+    t.eq(burn(npc(11, "stalker_suit"), 0.01), 0, "a hit too weak to feel is silent")
+    t.eq(burn(npc(12, "stalker_suit"), 1, hit.radiation), 0, "so is radiation")
+    local down = npc(13, "stalker_suit")
+    down._wounded = true
+    t.eq(burn(down, 1), 0, "the wounded keep their own sounds")
+    local shooter = w:npc({ id = 20 })
+    shooter.is_anomaly = function() return false end
+    t.eq(burn(npc(14, "stalker_suit"), 1, hit.burn, shooter), 0, "the game handles hits from others")
+
+    w.settings.enable_armor_damage_mult = false
+    w:mod("core").update_mcm_cache()
+    t.eq(burn(npc(15, "stalker_suit"), 1), 1, "Outfit Protection off changes nothing")
+
+    local broken = npc(16, "stalker_suit")
+    broken.play_sound = function() error("boom") end
+    local shit = { draftsman = zone, power = 0.5, type = hit.burn }
+    damage.on_npc_before_hit(broken, shit, 0, {})
+    t.eq(shit.power, 0.5, "a sound that fails doesn't affect the hit")
+end
+
 t.done()

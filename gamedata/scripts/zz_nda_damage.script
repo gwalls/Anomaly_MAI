@@ -30,8 +30,11 @@ local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
 local get_movement_state_name = zz_nda_npc.get_movement_state_name
 local engine_action_name = zz_nda_npc.engine_action_name
 local health_text = zz_nda_npc.health_text
+local is_wounded = zz_nda_npc.is_wounded
 
 local TOUCH_GAP_MS = 300
+local CRY_MIN_POWER = 0.05
+local CRY_GAP_MS = 3000
 
 
 -- [ Damage Rules ]--
@@ -318,6 +321,18 @@ function get_npc_anomaly_damage(npc, hit_type, power)
     return result
 end
 
+local function cry_out(npc, hit_type, power)
+    if not HIT_KINDS[hit_type] or power < CRY_MIN_POWER or is_wounded(npc) then return end
+
+    local id, now = npc:id(), time_global()
+    local st = npc_state[id]
+    if not st then st = {}; npc_state[id] = st end
+    if st.cried_at and now - st.cried_at < CRY_GAP_MS then return end
+    st.cried_at = now
+    npc:play_sound(stalker_ids.sound_injuring)
+    dbg_log("DAMAGE", "[%s] cries out", npc:name() or "?")
+end
+
 function on_npc_before_hit(npc, shit, bone_id, flags)
     if not is_mod_enabled() then return end
     if not npc or not shit then return end
@@ -334,6 +349,7 @@ function on_npc_before_hit(npc, shit, bone_id, flags)
     if get_mcm_setting("enable_armor_damage_mult", true) then
         shit.power = get_npc_anomaly_damage(npc, shit.type, shit.power)
     end
+    safe_call(cry_out, npc, shit.type, shit.power)
 end
 
 function reset_protection_cache()
