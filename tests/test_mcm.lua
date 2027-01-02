@@ -43,9 +43,30 @@ t.eq(realistic.squad_share_radius, 15, "realistic sharing range")
 t.eq(calm.shared_squad_memory, true, "conservative squads share")
 t.eq(realistic.shared_squad_memory, true, "realistic squads share")
 t.eq(deadly.shared_squad_memory, false, "deadly squads don't share")
+t.eq(deadly.squad_share_radius, 15, "deadly sharing range if turned back on")
 t.eq(deadly.base_detection_radius, 15, "deadly detection range")
 t.eq(deadly.running_miss_multiplier, 1.4, "deadly running odds")
 t.eq(deadly.combat_miss_multiplier, 1.6, "deadly combat odds")
+
+local PROTECTED = {
+    bubble_enabled = true, combat_only_damage = true, walking_immunity = true, standing_immunity = true,
+    kill_rate_limit = true, kill_cap_global = 3, active_during_surge = false,
+}
+for key, value in pairs(PROTECTED) do t.eq(calm[key], value, "conservative " .. key) end
+for i, chance in ipairs({ 70, 60, 50, 40, 30, 20, 10, 5 }) do
+    local rank = ({ "novice", "trainee", "experienced", "professional", "veteran", "expert", "master", "legend" })[i]
+    t.eq(calm["rank_" .. rank .. "_miss_chance"], chance, "conservative odds for " .. rank)
+end
+
+for path, opt in pairs(options) do
+    local key = path:match("[^/]+$")
+    if realistic[key] ~= nil then t.eq(opt.def, realistic[key], "realistic is the default for " .. key) end
+end
+local menu = mcm.ui_mcm
+mcm.ui_mcm = false
+t.eq(mcm.get_config("combat_only_damage"), false, "defaults apply without MCM")
+t.eq(mcm.get_config("base_detection_radius"), 20, "default range without MCM")
+mcm.ui_mcm = menu
 
 local RANKS = { "novice", "trainee", "experienced", "professional", "veteran", "expert", "master", "legend" }
 local REALISTIC = { 75, 65, 55, 45, 35, 20, 10, 5 }
@@ -68,7 +89,7 @@ for key, value in pairs(calm) do
 end
 
 local harsher = {
-    shared_squad_memory = true, squad_share_radius = true, base_detection_radius = true,
+    shared_squad_memory = true, base_detection_radius = true,
     running_miss_multiplier = true, combat_miss_multiplier = true,
     rank_novice_miss_chance = true, rank_trainee_miss_chance = true, rank_experienced_miss_chance = true,
     rank_professional_miss_chance = true, rank_veteran_miss_chance = true, rank_expert_miss_chance = true,

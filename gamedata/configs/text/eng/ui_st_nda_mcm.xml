@@ -30,19 +30,19 @@
         <text>Presets</text>
     </string>
     <string id="ui_mcm_nda_preset_note">
-        <text>A preset sets every option on the Detection, Damage and Faction Exclusions pages at once. General and Debug are left alone. Press a preset button, then Apply. Conservative is what a fresh install uses.</text>
+        <text>A preset sets every option on the Detection, Damage and Faction Exclusions pages at once. General and Debug are left alone. Press a preset button, then Apply. Realistic is what a fresh install uses.</text>
     </string>
     <string id="ui_mcm_nda_preset_conservative">
         <text>Conservative preset</text>
     </string>
     <string id="ui_mcm_nda_preset_conservative_desc">
-        <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. Few extra bodies to loot. These are the default values.</text>
+        <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. They always notice anomalies while calmly walking or standing. The mod pauses during emissions. Few extra bodies to loot.</text>
     </string>
     <string id="ui_mcm_nda_preset_realistic">
         <text>Realistic preset</text>
     </string>
     <string id="ui_mcm_nda_preset_realistic_desc">
-        <text>Anomalies are lethal at all times for every loaded NPC who isn't protected: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. Every rank up to Veteran also misses more anomalies, most of all when walking or standing. NPCs notice them from 20m instead of 30m and only warn squadmates within 15m. The mod also stays active during emissions. Sin, Monolith, companions, traders and story characters stay immune. Expect noticeably more dead stalkers.</text>
+        <text>Anomalies are lethal at all times for every loaded NPC who isn't protected: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. Every rank up to Veteran also misses more anomalies than with Conservative, most of all when walking or standing. NPCs notice them from 20m instead of 30m and only warn squadmates within 15m. The mod also stays active during emissions. Sin, Monolith, companions, traders and story characters stay immune. Expect more dead stalkers than with Conservative. These are the default values.</text>
     </string>
     <string id="ui_mcm_nda_preset_deadly">
         <text>Deadly Zone preset</text>
@@ -121,7 +121,7 @@
         <text>Detection Radius (m)</text>
     </string>
     <string id="ui_mcm_nda_base_detection_radius_desc">
-        <text>How far NPCs can detect anomalies. Higher = earlier detection but more pathfinding restrictions. Default: 30m</text>
+        <text>How far NPCs can detect anomalies. Higher = earlier detection but more pathfinding restrictions. Default: 20m</text>
     </string>
     
     <string id="ui_mcm_nda_cache_rebuild_delay">
@@ -176,7 +176,7 @@
         <text>Squad Sharing Range (m)</text>
     </string>
     <string id="ui_mcm_nda_squad_share_radius_desc">
-        <text>How close squadmates have to be to learn about an anomaly from each other. Lower = squads miss more anomalies. Only used when Shared Squad Memory is on. Default: 30m</text>
+        <text>How close squadmates have to be to learn about an anomaly from each other. Lower = squads miss more anomalies. Only used when Shared Squad Memory is on. Default: 15m</text>
     </string>
 
     <string id="ui_mcm_nda_legacy_anomaly_ignores">
@@ -206,14 +206,14 @@
         <text>Damage Only in Combat</text>
     </string>
     <string id="ui_mcm_nda_combat_only_damage_desc">
-        <text>NPCs only take anomaly damage while in combat (have an enemy). Out of combat they still detect and avoid anomalies but never get chipped by zones they pass near. While this is ON, Walking NPCs Immune, Standing NPCs Immune and the miss chances only affect who notices and avoids anomalies, and the Grace Period does nothing. Turn it OFF to let the two immunities and the Grace Period decide who takes damage out of combat. Default: ON</text>
+        <text>NPCs only take anomaly damage while in combat (have an enemy). Out of combat they still detect and avoid anomalies but never get chipped by zones they pass near. While this is ON, Walking NPCs Immune, Standing NPCs Immune and the miss chances only affect who notices and avoids anomalies, and the Grace Period does nothing. Turn it OFF to let the two immunities and the Grace Period decide who takes damage out of combat. Default: OFF</text>
     </string>
 
     <string id="ui_mcm_nda_active_during_surge">
         <text>Stay Active During Emissions</text>
     </string>
     <string id="ui_mcm_nda_active_during_surge_desc">
-        <text>Keep anomaly detection, avoidance and the damage rules running during emissions and psi storms. When OFF the mod pauses for the whole event: stalkers stop updating which anomalies they avoid, and whoever could or couldn't be hurt by anomalies when it began stays that way until it ends. Default: OFF</text>
+        <text>Keep anomaly detection, avoidance and the damage rules running during emissions and psi storms. When OFF the mod pauses for the whole event: stalkers stop updating which anomalies they avoid, and whoever could or couldn't be hurt by anomalies when it began stays that way until it ends. Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_block_anomalies_on_corpses">
@@ -242,13 +242,13 @@
         <text>Walking NPCs Immune</text>
     </string>
     <string id="ui_mcm_nda_walking_immunity_desc">
-        <text>While walking and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Covers only the walking state: standing has its own toggle, and running and combat roll the Movement State Multipliers. Default: ON</text>
+        <text>While walking and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Covers only the walking state: standing has its own toggle, and running and combat roll the Movement State Multipliers. Default: OFF</text>
     </string>
     <string id="ui_mcm_nda_standing_immunity">
         <text>Standing NPCs Immune</text>
     </string>
     <string id="ui_mcm_nda_standing_immunity_desc">
-        <text>While standing still and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Protects NPCs whose guard post or campfire spot sits inside an anomaly field: they insist on that exact spot and would otherwise die there one after another. Independent of Walking NPCs Immune, so walking and running can stay lethal. Default: ON</text>
+        <text>While standing still and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Protects NPCs whose guard post or campfire spot sits inside an anomaly field: they insist on that exact spot and would otherwise die there one after another. Independent of Walking NPCs Immune, so walking and running can stay lethal. Default: OFF</text>
     </string>
     <string id="ui_mcm_nda_safe_grace_period">
         <text>Grace Period (sec)</text>
@@ -260,14 +260,14 @@
         <text>Standing</text>
     </string>
     <string id="ui_mcm_nda_standing_miss_multiplier_desc">
-        <text>Miss chance multiplier when NPC is standing still. Lower = more careful observation. Default: 0.3x</text>
+        <text>Miss chance multiplier when NPC is standing still. Lower = more careful observation. Default: 0.5x</text>
     </string>
     
     <string id="ui_mcm_nda_walking_miss_multiplier">
         <text>Walking</text>
     </string>
     <string id="ui_mcm_nda_walking_miss_multiplier_desc">
-        <text>Miss chance multiplier when NPC is walking. Default: 0.6x</text>
+        <text>Miss chance multiplier when NPC is walking. Default: 1.0x</text>
     </string>
     
     <string id="ui_mcm_nda_running_miss_multiplier">
@@ -304,35 +304,35 @@
         <text>Novice</text>
     </string>
     <string id="ui_mcm_nda_rank_novice_miss_chance_desc">
-        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 70%</text>
+        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 75%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_trainee_miss_chance">
         <text>Trainee</text>
     </string>
     <string id="ui_mcm_nda_rank_trainee_miss_chance_desc">
-        <text>Base miss chance for Trainee stalkers. Default: 60%</text>
+        <text>Base miss chance for Trainee stalkers. Default: 65%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_experienced_miss_chance">
         <text>Experienced</text>
     </string>
     <string id="ui_mcm_nda_rank_experienced_miss_chance_desc">
-        <text>Base miss chance for Experienced stalkers. Default: 50%</text>
+        <text>Base miss chance for Experienced stalkers. Default: 55%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_professional_miss_chance">
         <text>Professional</text>
     </string>
     <string id="ui_mcm_nda_rank_professional_miss_chance_desc">
-        <text>Base miss chance for Professional stalkers. Default: 40%</text>
+        <text>Base miss chance for Professional stalkers. Default: 45%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_veteran_miss_chance">
         <text>Veteran</text>
     </string>
     <string id="ui_mcm_nda_rank_veteran_miss_chance_desc">
-        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 30%</text>
+        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 35%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_expert_miss_chance">
@@ -365,7 +365,7 @@
         <text>Enable Kill Rate Limit</text>
     </string>
     <string id="ui_mcm_nda_kill_rate_limit_desc">
-        <text>Cap how many NPCs anomalies can kill per minute, in total, per faction and per rank. An NPC is protected from anomaly damage once the total, its faction OR its rank reaches its cap in the rolling minute. Each cap below: 0 = unlimited. By default only the total is capped. Master switch for all caps. Default: ON</text>
+        <text>Cap how many NPCs anomalies can kill per minute, in total, per faction and per rank. An NPC is protected from anomaly damage once the total, its faction OR its rank reaches its cap in the rolling minute. Each cap below: 0 = unlimited. By default only the total is capped. Master switch for all caps. Default: OFF</text>
     </string>
 
     <string id="ui_mcm_nda_kill_cap_global">

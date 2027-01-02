@@ -90,7 +90,7 @@ function should_enable_anomaly_damage(npc)
     -- Out of combat they still detect/avoid normally but never get chipped by zones they
     -- calmly pass near. Broader than walking_immunity (covers running out-of-combat too).
     --
-    -- NOTE: when this is ON (default) it fully subsumes walking_immunity, standing_immunity,
+    -- NOTE: when this is ON it fully subsumes walking_immunity, standing_immunity,
     -- safe_grace_period, and the standing/walking/running and rank miss multipliers below:
     -- every out-of-combat NPC returns here, and in-combat NPCs skip those blocks (they all
     -- require no enemy). Those finer-grained features only take effect when this is OFF.

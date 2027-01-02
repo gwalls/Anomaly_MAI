@@ -7,13 +7,14 @@ Work credited to Priler was done in the original mod and merged in here.
 ## 2027-01-02
 
 ### Added
-- *Realistic* and *Deadly Zone* presets. Realistic replaces *Sandbox*. Deadly Zone turns squad sharing off.
-- Squad Sharing Range setting, 30 m by default. Before, one stalker noticing an anomaly warned the whole squad wherever they were.
+- *Realistic* and *Deadly Zone* presets. Realistic replaces *Sandbox*. Deadly Zone turns squad sharing off, and sets its range to 15 m in case you turn it back on.
+- Squad Sharing Range setting, 15 m by default. Before, one stalker noticing an anomaly warned the whole squad wherever they were.
 - Anomaly type now affects detection: fire is easier to notice, gravity and steam harder. Both multipliers are settings.
 - Stalkers cry out when an anomaly hurts them.
 - This changelog, and a table of detection odds in the README.
 
 ### Changed
+- *Realistic* is now the default for new installs. Anomalies can hurt stalkers at any time, not only while fighting, there is no kill limit, and the mod stays active during emissions. *Conservative* has the old defaults. Settings you already saved don't change.
 - The squad's highest-ranked member is now its scout.
 - Stalkers start running from moving anomalies at once. They used to finish turning first, which cost up to 3 seconds.
 - Stalkers back out of an anomaly while looting, picking up items, or on guard and patrol jobs that used to ignore it. Companions are left alone.
