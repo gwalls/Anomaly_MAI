@@ -5,7 +5,7 @@ local get_mcm_setting = zz_nda_core.get_mcm_setting
 -- Caps confirmed anomaly kills per rolling minute, separately per faction and per rank.
 -- An NPC is protected (anomaly damage suppressed) if EITHER its faction OR its rank has
 -- already reached its cap inside the window. Cap 0 = unlimited. Kills are recorded only on
--- confirmed, attributed deaths (check_anomaly_deaths); the gate below reads the counts.
+-- deaths the game blames on an anomaly (handle_npc_death); the gate below reads the counts.
 local KILL_WINDOW_MS   = 60000   -- 1 minute rolling window
 local kill_log_global  = {}      -- flat array of every confirmed anomaly-death stamp (universal cap)
 local kill_log_faction = {}      -- community id keyed to an array of death time_global() stamps

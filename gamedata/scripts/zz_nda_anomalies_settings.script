@@ -60,10 +60,7 @@ nda_always_ignore_anom = {
     "zorius_atp_balls_smart_terrain_",
     "zone_mine_field_soc",
     "zone_mine_ghost",
-    "zone_mine_net",
-    "zone_mine_cdf",
     "zone_mine_point",
-    "zone_mine_sloth",
     "zone_mine_umbra",
     "agr_torrid_zone",
     "yan_tunnel_zone_zhar",  -- bugged anomaly without radius
@@ -83,6 +80,26 @@ nda_always_ignore_anom = {
     "red_zone_mine_thermal_strong_0000",
     "red_zone_mine_thermal_strong_0023",
     "red_zone_mine_thermal_strong_0003",
+}
+
+-- Section patterns of anomalies that travel. A stalker hit by one runs away from it instead of
+-- being routed around it. Anything else NDA sees moving is treated the same way.
+nda_moving_anom = {
+    "zone_mine_ghost",
+    "zone_mine_sphere",
+    "zone_mine_point",
+    "zone_mine_umbra",
+    "fireball_",
+}
+
+-- How hard a kind of anomaly is to notice. Each key is the MCM option that multiplies the miss
+-- chance for the section patterns listed under it. Anything else uses the plain miss chance.
+nda_miss_multiplier_anom = {
+    fire_miss_multiplier = { "thermal", "zhar", "fireball", "torrid" },
+    gravity_miss_multiplier = {
+        "gravi", "mosquito_bald", "springboard", "vortex", "zone_mine_blast",
+        "zone_mine_steam", "zone_mine_vapour",
+    },
 }
 
 -- Gated behind the MCM "Legacy hardcoded ignores" toggle (default on). These are

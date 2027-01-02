@@ -1,11 +1,10 @@
 local pairs = pairs
+local type = type
 local ipairs = ipairs
 local tostring = tostring
 local sformat = string.format
 local tinsert = table.insert
 local mfloor = math.floor
-local mmax = math.max
-local mmin = math.min
 local mrand = math.random
 
 local safe_call = zz_nda_core.safe_call
@@ -22,24 +21,28 @@ local npc_state = zz_nda_state.npc_state
 local get_nearby_anomalies = zz_nda_cache.get_nearby_anomalies
 local zone_contains = zz_nda_cache.zone_contains
 local is_position_in_anomaly = zz_nda_cache.is_position_in_anomaly
+local untracked_zone_at = zz_nda_cache.untracked_zone_at
 
 local is_squad_scout = zz_nda_npc.is_squad_scout
 local is_wounded = zz_nda_npc.is_wounded
 local is_parked = zz_nda_npc.is_parked
+local is_travelling = zz_nda_npc.is_travelling
 local is_safe_immune_state = zz_nda_npc.is_safe_immune_state
 local should_add_restrictions = zz_nda_npc.should_add_restrictions
-local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
-local get_movement_state_multiplier = zz_nda_npc.get_movement_state_multiplier
+local can_evade = zz_nda_npc.can_evade
+local get_base_miss = zz_nda_npc.get_base_miss
+local miss_for_anomaly = zz_nda_npc.miss_for_anomaly
 local npc_inside_anomaly = zz_nda_npc.npc_inside_anomaly
 local move_name = zz_nda_npc.move_name
 local engine_action_name = zz_nda_npc.engine_action_name
 local health_text = zz_nda_npc.health_text
 local motion_text = zz_nda_npc.motion_text
+local hold_text = zz_nda_npc.hold_text
 
 local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
 local restriction_listed = zz_nda_restrictions.restriction_listed
 local apply_npc_restrictions = zz_nda_restrictions.apply_npc_restrictions
-local same_restriction_set = zz_nda_restrictions.same_restriction_set
+local restrictions_in_place = zz_nda_restrictions.restrictions_in_place
 local has_close_new_anomaly = zz_nda_restrictions.has_close_new_anomaly
 
 local set_npc_feel = zz_nda_push.set_npc_feel
@@ -48,7 +51,14 @@ local exit_push_through = zz_nda_push.exit_push_through
 local reset_avoidance_state = zz_nda_push.reset_avoidance_state
 local request_push_through = zz_nda_push.request_push_through
 local stuck_since = zz_nda_push.stuck_since
+local start_clock = zz_nda_push.start_clock
+local track_motion = zz_nda_push.track_motion
+local release_if_pinned = zz_nda_push.release_if_pinned
 local avoidance_stalled = zz_nda_push.avoidance_stalled
+local reached_waypoint = zz_nda_push.reached_waypoint
+local sprint_settled = zz_nda_push.sprint_settled
+
+local get_clear = zz_nda_flee.get_clear
 
 
 -- Max concurrent anomaly restrictions per NPC. Keep this high. The cap is a ceiling, not a
@@ -60,7 +70,9 @@ local MAX_RESTRICTIONS_PER_NPC = 30
 
 -- An NPC counts as inside an anomaly when it is within ZONE_INSIDE_MARGIN meters of the
 -- zone's shape, and as clear of it beyond ZONE_CLEAR_MARGIN. Inside:
--- 1. Routing around is useless, so it is ignored as a new detection.
+-- 1. Routing around is useless, so it is ignored as a new detection. A zone it already had
+--    blocked stays blocked until it is really in it (still_outside), or the way in would open.
+--    One that can't get anywhere from there is let through (stuck_at_edge).
 -- 2. The standard push-through path handles the escape instead.
 -- MIN_RESTRICT_DISTANCE is the fallback when the shape cannot be tested: meters from the
 -- zone center.
@@ -68,9 +80,25 @@ local MIN_RESTRICT_DISTANCE = 4
 local ZONE_INSIDE_MARGIN = 1.0
 local ZONE_CLEAR_MARGIN = 2.5
 
+-- An NPC kept at a zone's edge that is trying to move but stays within EDGE_STUCK_DIST for
+-- EDGE_STUCK_MS of movement time is closed in, e.g. between this zone and one the engine blocked.
+local EDGE_STUCK_MS = 4000
+local EDGE_STUCK_DIST = 0.5
+
+-- The engine also walks an NPC out of a zone that is switched off or ignored, and can leave it
+-- standing there for good. After GET_OUT_MS of movement time without leaving a GET_OUT_DIST
+-- circle its feel goes off, which ends that, until it is DEAD_ZONE_DIST away.
+local GET_OUT_MS = 4000
+local GET_OUT_DIST = 0.5
+local DEAD_ZONE_DIST = 8
+
 -- How long a feeling NPC may keep taking hits before the in-contact sprint replaces the
 -- engine back-away.
 local CONTACT_HOLD_MS = 6000
+
+-- The same for an NPC parked in the zone. It has to be long enough for the back-away to get
+-- going: on the first hit everyone who was standing still looks parked.
+local PARKED_HOLD_MS = 3500
 
 -- Per-tick anomaly name->pos map, built ONCE at the top of nda_periodic_tick from
 -- anomaly_cache and reused by every NPC's memory bookkeeping below. Avoids rebuilding an
@@ -81,17 +109,19 @@ function begin_tick(cache_by_name)
     tick_cache_by_name = cache_by_name
 end
 
--- True if any squadmate has a FRESH detected=true record for `anom_name` -- i.e. a squadmate
+-- True if a squadmate within squad_share_radius has a FRESH detected=true record for `anom_name` -- i.e. it
 -- has already discovered this anomaly and its memory hasn't decayed yet. Lets the squad pool
 -- discoveries: one member's detection routes the rest around the field without each re-rolling.
 -- Reads squadmates' own npc_state memory directly (no broadcast table); only meaningful while
--- per-NPC memory is on, since that's where the detected records live. Off by default (MCM).
+-- per-NPC memory is on, since that's where the detected records live. On by default (MCM).
 function squad_knows_anomaly(npc, anom_name, current_time, decay_ms)
     local squad = safe_call(get_object_squad, npc)
     if not squad then return false end
-    local self_id = npc:id()
+    local self_id, pos = npc:id(), npc:position()
+    local share_dist = get_mcm_setting("squad_share_radius", 30)
     for member in squad:squad_members() do
-        if member.id ~= self_id then
+        local mate = member.id ~= self_id and level.object_by_id(member.id)
+        if mate and pos:distance_to(mate:position()) <= share_dist then
             local mst = npc_state[member.id]
             local mem = mst and mst.known_anomalies and mst.known_anomalies[anom_name]
             if mem and mem.detected and (current_time - mem.last_seen) <= decay_ms then
@@ -110,7 +140,7 @@ function log_contact_state(npc, st, npc_pos, now)
     local storage = db.storage[npc:id()]
     local inside = npc_inside_anomaly(npc)
     local blocked = zone_name and restriction_listed(safe_call(npc.in_restrictions, npc) or "", zone_name)
-    dbg_log("CONTACT", "[%s] zone=[%s] dist=%s inside=%s blocked=%s feel=%s action=%s move=%s target=%s path_done=%s accessible=%s enemy=%s scheme=%s state=%s hits_for=%.1fs hp=%s",
+    dbg_log("CONTACT", "[%s] zone=[%s] dist=%s inside=%s blocked=%s feel=%s action=%s move=%s target=%s path_done=%s accessible=%s enemy=%s scheme=%s state=%s hits_for=%.1fs hp=%s walked_in=%d pos=[%.1f, %.1f, %.1f]",
         npc:name() or "?",
         zone_name or "?",
         zone_pos and sformat("%.1f", npc_pos:distance_to(zone_pos)) or "?",
@@ -126,18 +156,194 @@ function log_contact_state(npc, st, npc_pos, now)
         tostring(storage and storage.active_scheme or "none"),
         tostring(storage and storage.state_mgr and storage.state_mgr.target_state or "none"),
         (now - st.hit_streak_start) / 1000,
-        health_text(npc))
+        health_text(npc),
+        st.entries or 0,
+        npc_pos.x, npc_pos.y, npc_pos.z)
+    st.entries = nil
+end
+
+local STANDING_MS = 60000
+local STANDING_DIST = 4
+local POST_DIST = 5
+local INVALID_VERTEX = 4294967295
+
+local function post_path(npc)
+    local storage = db.storage[npc:id()]
+    local job = storage and storage.active_scheme and storage[storage.active_scheme]
+    return job and job.path_walk
+end
+
+local function find_post(npc, npc_pos, path)
+    if type(path) ~= "string" or not level.patrol_path_exists(path) then return nil end
+
+    local route, nearest, dist = patrol(path), nil, math.huge
+    for i = 0, route:count() - 1 do
+        local d = npc_pos:distance_to(route:point(i))
+        if d < dist then nearest, dist = i, d end
+    end
+    if not nearest then return nil end
+
+    local graph = game_graph()
+    local here = graph:vertex(route:game_vertex_id(nearest)):level_id() == graph:vertex(db.actor:game_vertex_id()):level_id()
+    local vertex = route:level_vertex_id(nearest)
+    local blocked = here and vertex < INVALID_VERTEX and not npc:accessible(vertex)
+    return { path = path, pos = route:point(nearest), dist = dist, blocked = blocked }
+end
+
+-- How far the NPC is from the player, and how much of its normal speed the engine is giving it.
+local function pace_text(st, npc_pos)
+    return sformat("player=%s pace=%d%%",
+        db.actor and sformat("%.0fm", npc_pos:distance_to(db.actor:position())) or "?",
+        mfloor((st.pace or 1) * 100 + 0.5))
+end
+
+local function log_standing(npc, st, npc_pos, nearest, now)
+    local path = safe_call(post_path, npc)
+    if not st.stand_pos or npc_pos:distance_to(st.stand_pos) > STANDING_DIST
+       or st.stand_path ~= path or not can_evade(npc)
+       or is_wounded(npc) or safe_call(npc.best_enemy, npc) then
+        st.stand_pos, st.stand_path = npc_pos, path
+        st.stand_since, st.stand_check = now, now + STANDING_MS
+        return
+    end
+    if now < st.stand_check then return end
+    st.stand_check = now + STANDING_MS
+
+    local post = safe_call(find_post, npc, npc_pos, path)
+    if not post or post.dist <= POST_DIST then return end
+    dbg_log("STANDING", "[%s] in place for %ds, %.0fm from [%s] at [%.1f, %.1f, %.1f] post_blocked=%s pos=[%.1f, %.1f, %.1f] accessible=%s nearest=[%s] dist=%.1f zones_blocked=%d avoiding=%s feel=%s %s %s",
+        npc:name() or "?", mfloor((now - st.stand_since) / 1000), post.dist, post.path,
+        post.pos.x, post.pos.y, post.pos.z, tostring(post.blocked),
+        npc_pos.x, npc_pos.y, npc_pos.z,
+        tostring(safe_call(npc.accessible, npc, npc_pos) == true),
+        nearest.name, npc_pos:distance_to(nearest.pos),
+        st.restrictions and #st.restrictions or 0,
+        tostring(should_add_restrictions(npc)), tostring(st.feel_on == true),
+        pace_text(st, npc_pos), safe_call(motion_text, npc) or "?")
 end
 
 local function stall_text(npc, st, anchor_pos, npc_pos, nearest)
     local blocked = nearest and restriction_listed(safe_call(npc.in_restrictions, npc) or "", nearest.name)
-    return sformat("pos=[%.1f, %.1f, %.1f] moved=%s walked=%.1f nearest=[%s] dist=%s blocked=%s",
+    return sformat("pos=[%.1f, %.1f, %.1f] moved=%s needed=%.1f walked=%.1f %s nearest=[%s] dist=%s blocked=%s",
         npc_pos.x, npc_pos.y, npc_pos.z,
         anchor_pos and sformat("%.1f", npc_pos:distance_to(anchor_pos)) or "?",
-        st.walked or 0,
+        st.needed or 0, st.walked or 0, pace_text(st, npc_pos),
         nearest and nearest.name or "none",
         nearest and sformat("%.1f", npc_pos:distance_to(nearest.pos)) or "?",
         tostring(blocked == true))
+end
+
+local function zones_around(nearby, npc_pos)
+    local inside_now, shape_tested = {}, false
+    for _, anom in ipairs(nearby) do
+        local inside, exact = zone_contains(anom, npc_pos, ZONE_INSIDE_MARGIN, MIN_RESTRICT_DISTANCE)
+        if exact then shape_tested = true end
+        if inside then inside_now[anom.name] = true end
+    end
+    return inside_now, shape_tested
+end
+
+local function still_outside(npc, anom, npc_pos)
+    local inside, exact = zone_contains(anom, npc_pos, 0, MIN_RESTRICT_DISTANCE)
+    if inside or not exact then return false, "inside it" end
+    return safe_call(npc.accessible, npc, npc:level_vertex_id()) == true, "standing on blocked ground at its edge"
+end
+
+local function stuck_at_edge(npc, st, npc_pos)
+    if not st.edge_pos or npc_pos:distance_to(st.edge_pos) >= EDGE_STUCK_DIST or not is_travelling(npc) then
+        st.edge_pos, st.edge_motion = npc_pos, st.motion
+        return false
+    end
+    return st.motion - st.edge_motion >= EDGE_STUCK_MS
+end
+
+local function keep_blocked_at_edge(npc, st, nearby, npc_pos, inside_now)
+    local blocked, at_edge = {}, {}
+    for _, name in ipairs(st.restrictions or {}) do blocked[name] = true end
+    for _, anom in ipairs(nearby) do
+        if inside_now[anom.name] and blocked[anom.name] then tinsert(at_edge, anom) end
+    end
+    if #at_edge == 0 then
+        st.edge_pos = nil
+        return
+    end
+
+    local stuck = stuck_at_edge(npc, st, npc_pos)
+    for _, anom in ipairs(at_edge) do
+        local outside, why = still_outside(npc, anom, npc_pos)
+        if outside and stuck then outside, why = false, "closed in at its edge" end
+        if outside then
+            inside_now[anom.name] = nil
+        else
+            dbg_log("RESTR", "[%s] unblocked [%s] (%s)", npc:name() or "?", anom.name, why)
+        end
+    end
+end
+
+local function stuck_getting_out(npc, st, npc_pos)
+    if safe_call(engine_action_name, npc) ~= "anomaly/get_out"
+       or is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, 0) then
+        st.get_out_pos = nil
+        return false
+    end
+    if not st.get_out_pos or npc_pos:distance_to(st.get_out_pos) >= GET_OUT_DIST then
+        st.get_out_pos, st.get_out_motion = npc_pos, st.motion
+        return false
+    end
+    return st.motion - st.get_out_motion >= GET_OUT_MS
+end
+
+local function in_dead_zone(npc, st, npc_pos)
+    if st.dead_zone_pos then
+        if npc_pos:distance_to(st.dead_zone_pos) < DEAD_ZONE_DIST
+           and not is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, 0) then
+            return true
+        end
+        st.dead_zone_pos = nil
+    end
+    if not st.feel_on or not stuck_getting_out(npc, st, npc_pos) then return false end
+
+    st.dead_zone_pos, st.get_out_pos = npc_pos, nil
+    if is_debug_enabled() then
+        local zone, enabled = untracked_zone_at(npc_pos)
+        dbg_log("FEEL", "[%s] stuck getting out of [%s] (%s)", npc:name() or "?", zone or "?",
+            not zone and "not found" or enabled and "ignored" or "switched off")
+    end
+    return true
+end
+
+local function block_while_getting_out(npc, nearby, npc_pos)
+    if safe_call(engine_action_name, npc) ~= "anomaly/get_out" then return end
+    local current = safe_call(npc.in_restrictions, npc) or ""
+    local missing = {}
+    for _, anom in ipairs(nearby) do
+        if zone_contains(anom, npc_pos, ZONE_INSIDE_MARGIN, MIN_RESTRICT_DISTANCE)
+           and not restriction_listed(current, anom.name) then
+            tinsert(missing, anom.name)
+        end
+    end
+    if #missing == 0 then return end
+
+    local names = table.concat(missing, ",")
+    safe_call(npc.add_restrictions, npc, "", names)
+    dbg_log("RESTR", "[%s] blocked [%s] (backing out of it, the engine had not)", npc:name() or "?", names)
+end
+
+-- Feel (engine routing + bolts) goes to the squad SCOUT (always probing, so the squad has a
+-- prober and shapeless fields get scouted) and to any RECENT VICTIM (st.contacted -- it just
+-- got hit and is backing away). Decoupled from the detection roll: with g_ai_die_in_anomaly
+-- = 0 the engine ignores anomalies unless feel is on, and gating feel on the roll collapses
+-- to almost no feeling. Detection gates restrictions, not feel. An NPC excluded from routing
+-- only feels as a victim.
+local function elect_feel(npc, st, npc_pos, nearby, routed)
+    local on = st.feel_on
+    if routed or (st.contacted and can_evade(npc)) then
+        on = get_mcm_setting("engine_avoidance", true) == true
+            and (st.contacted == true or is_squad_scout(npc))
+    end
+    if in_dead_zone(npc, st, npc_pos) then on = false end
+    if on then block_while_getting_out(npc, nearby, npc_pos) end
+    set_npc_feel(npc, st, on)
 end
 
 function update_npc_restrictions(npc, detection_radius)
@@ -151,24 +357,22 @@ function update_npc_restrictions(npc, detection_radius)
     local npc_pos = get_position_copy(npc)
     if not npc_pos then return end
 
+    track_motion(st, npc_pos, current_time)
+
     local wounded = is_wounded(npc)
     local radius = detection_radius or get_mcm_setting("base_detection_radius", 30)
     local nearby = get_nearby_anomalies(npc_pos, radius)
 
     -- Safety net: force-enable movement for any NPC in a damage radius, so a scheme that
     -- disabled movement can't park it in the zone.
-    local inside_now, shape_tested = {}, false
-    for _, anom in ipairs(nearby) do
-        local inside, exact = zone_contains(anom, npc_pos, ZONE_INSIDE_MARGIN, MIN_RESTRICT_DISTANCE)
-        if exact then shape_tested = true end
-        if inside then inside_now[anom.name] = true end
-    end
+    local inside_now, shape_tested = zones_around(nearby, npc_pos)
     if next(inside_now) ~= nil and not wounded then
         safe_call(npc.movement_enabled, npc, true)
     end
 
     if #nearby == 0 then
         reset_avoidance_state(npc, st)
+        st.stand_pos = nil
 
         -- Decay anomaly memory while NPC is away from all anomaly fields.
         local mem_decay_ms = get_mcm_setting("anomaly_memory_decay", 60) * 1000
@@ -189,6 +393,10 @@ function update_npc_restrictions(npc, detection_radius)
         return
     end
 
+    if is_debug_enabled() then log_standing(npc, st, npc_pos, nearby[1], current_time) end
+
+    local arrived = reached_waypoint(npc, st) or (st.flee ~= nil and not st.flee.still)
+
     -- Push-through: NPC has committed to crossing (restrictions/feel already dropped). Re-
     -- assert the rush flag each tick since a squadmate exiting push_through clears it.
     if wounded and st.push_through then
@@ -196,12 +404,22 @@ function update_npc_restrictions(npc, detection_radius)
         dbg_log("PUSH_THROUGH", "[%s] wounded -> sprint cancelled", npc:name() or "?")
     end
     if st.push_through then
-        if st.push_through_single and not is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, ZONE_CLEAR_MARGIN) then
-            -- Single mode, clear of the damage AoE: end push_through and fall through to
-            -- normal detection so restrictions can re-engage on any other nearby anomalies.
+        if (st.push_through_single or arrived)
+           and not is_position_in_anomaly(npc_pos, MIN_RESTRICT_DISTANCE, ZONE_CLEAR_MARGIN) then
+            -- Clear of the damage AoE, and either in single mode or arrived where it was going:
+            -- end push_through and fall through to normal detection so restrictions can
+            -- re-engage on any other nearby anomalies.
+            local reason = st.push_through_single and "out of damage AoE" or "reached waypoint"
             exit_push_through(npc, st)
-            dbg_log("PUSH_THROUGH", "[%s] cleared (out of damage AoE)", npc:name() or "?")
+            dbg_log("PUSH_THROUGH", "[%s] cleared (%s)", npc:name() or "?", reason)
             -- fall through to normal detection/restriction logic
+        elseif sprint_settled(npc, st, current_time) then
+            -- Still in a zone: feel again, so the engine's back-away can walk it out.
+            local inside = next(inside_now) ~= nil
+            exit_push_through(npc, st)
+            if inside then st.contacted, st.took_damage = true, nil end
+            dbg_log("PUSH_THROUGH", "[%s] cleared (stopped moving%s) %s", npc:name() or "?",
+                inside and ", still inside" or "", safe_call(motion_text, npc) or "?")
         else
             -- Still committed: keep restrictions/feel off and run. Direct set_movement_type
             -- here (not just the squad rush flag, which only moves xr_reach_task NPCs) keeps the
@@ -216,18 +434,19 @@ function update_npc_restrictions(npc, detection_radius)
                 if st.push_through_single then
                     -- escalate single -> field so it commits to crossing the whole cluster
                     st.push_through_single = nil
-                    st.push_anchor_time    = current_time
+                    start_clock(st, "push_anchor_time", current_time)
                     dbg_log("PUSH_THROUGH", "[%s] stuck in single mode -> escalated to field",
                         npc:name() or "?")
+                    release_if_pinned(npc, st)
                 else
                     -- Field-stuck: reset the timer to avoid log spam. The per-tick direct run
                     -- (maintain block) is the only lever to get it moving.
                     -- TODO: add further escalation if NPCs are still stuck
-                    st.push_anchor_time = current_time
+                    start_clock(st, "push_anchor_time", current_time)
                     if is_debug_enabled() then
-                        dbg_log("PUSH_THROUGH", "[%s] stuck in field mode %s %s", npc:name() or "?",
+                        dbg_log("PUSH_THROUGH", "[%s] stuck in field mode %s %s %s", npc:name() or "?",
                             stall_text(npc, st, st.push_anchor_pos, npc_pos, nearby[1]),
-                            safe_call(motion_text, npc) or "?")
+                            safe_call(motion_text, npc) or "?", hold_text(npc))
                     end
                 end
             end
@@ -243,25 +462,24 @@ function update_npc_restrictions(npc, detection_radius)
         if is_debug_enabled() then log_contact_state(npc, st, npc_pos, current_time) end
         -- Discover-on-contact: a FIRST hit makes this NPC a victim, not a fugitive. Mark it
         -- (st.contacted -> it now FEELS via the feel rule below, so it has the engine back-away
-        -- as a real fallback), force the zone that hit it into memory, and HOLD -- fall through
-        -- to routing/feel instead of blind-sprinting deeper. The engine back-away is what walks
+        -- as a real fallback) and HOLD -- fall through to routing/feel instead of blind-sprinting
+        -- deeper. The engine back-away is what walks
         -- it out and keeps the zone blocked for it, so sprint only once hits have gone on for
-        -- CONTACT_HOLD_MS (the back-away failed), or at once for an NPC that has no feel or is
-        -- parked out of combat while the engine still has it inside the zone (nothing is
-        -- moving it).
+        -- CONTACT_HOLD_MS (the back-away failed), after PARKED_HOLD_MS for an NPC parked out of
+        -- combat while the engine still has it inside the zone (nothing is moving it), or at
+        -- once for an NPC that has no feel. One on a route runs clear of the zone instead.
         if not st.contacted then
             st.contacted = true
-            if st.last_anomaly and st.last_anomaly.name then
-                st.known_anomalies = st.known_anomalies or {}
-                st.known_anomalies[st.last_anomaly.name] = { last_seen = current_time, detected = true }
-            end
             dbg_log("PUSH_THROUGH", "[%s] first contact -> discovered [%s], holding (feel/route)",
                 npc:name() or "?", st.last_anomaly and st.last_anomaly.name or "?")
             -- fall through to detection/restriction/feel: the victim now feels + routes
         elseif wounded then
             st.hit_streak_start = current_time
+        elseif (not st.feel_on or (current_time - st.hit_streak_start) >= PARKED_HOLD_MS)
+               and get_clear(npc, st.last_anomaly) then
+            st.hit_streak_start = current_time
         elseif not safe_call(npc.best_enemy, npc) and npc_inside_anomaly(npc) ~= false
-               and is_parked(npc) then
+               and is_parked(npc) and (current_time - st.hit_streak_start) >= PARKED_HOLD_MS then
             request_push_through(npc, st, "parked in zone", true)
             return
         elseif not st.feel_on or (current_time - st.hit_streak_start) > CONTACT_HOLD_MS then
@@ -276,18 +494,18 @@ function update_npc_restrictions(npc, detection_radius)
     -- NPCs excluded from routing -- static-post jobs, companions, task targets, ignored
     -- sections -- still reach the push-through maintain + in-contact escape above, so a burning
     -- one always bolts; they just get no proactive routing. Gate here, not at the top.
-    if not should_add_restrictions(npc) then return end
+    if not should_add_restrictions(npc) then
+        elect_feel(npc, st, npc_pos, nearby, false)
+        return
+    end
 
-    local miss_chance = get_rank_miss_chance(npc)
-    local state_mult = get_movement_state_multiplier(npc)
-    local final_miss = mfloor(miss_chance * state_mult)
-    final_miss = mmax(0, mmin(100, final_miss))
+    local base_miss = get_base_miss(npc)
 
     -- Immune movement state (walking/standing, per their toggles) + not in combat =
     -- guaranteed detection (0 miss): always restrict/avoid every nearby anomaly.
     -- Pairs with the no-damage rule in should_enable_anomaly_damage.
     if is_safe_immune_state(npc) then
-        final_miss = 0
+        base_miss = 0
         st.last_safe_time = current_time   -- feeds the running grace window (should_enable_anomaly_damage)
     end
 
@@ -329,8 +547,10 @@ function update_npc_restrictions(npc, detection_radius)
     local immune_zero = get_mcm_setting("immune_zero_miss_chance", true)
     -- Squad pools discoveries: a squadmate's fresh detection routes this NPC around the field
     -- without it re-rolling. Builds on per-NPC memory (where the records live), so it's a no-op
-    -- when memory is off. Off by default.
+    -- when memory is off. On by default.
     local shared_mem_on = mem_on and get_mcm_setting("shared_squad_memory", true)
+
+    keep_blocked_at_edge(npc, st, nearby, npc_pos, inside_now)
 
     for idx, anom in ipairs(nearby) do
         -- An anomaly the NPC is already inside can't be routed around, so don't treat it as a
@@ -362,7 +582,7 @@ function update_npc_restrictions(npc, detection_radius)
                     tostring(safe_call(npc.best_enemy, npc) ~= nil),
                     move_name(safe_call(npc.movement_type, npc)))
             end
-        elseif immune_zero and final_miss <= 0 then
+        elseif immune_zero and base_miss < 1 then
             tinsert(detected, anom.name)
             if mem_on then known[anom.name] = { last_seen = current_time, detected = true } end
         else
@@ -383,16 +603,16 @@ function update_npc_restrictions(npc, detection_radius)
                 -- Personal fresh miss, no squad knowledge: keep skipping it, no re-roll.
             else
                 -- First sighting (or forgotten since): roll once.
-                local roll = mrand(1, 100)
-                local hit = roll > final_miss
+                local roll, miss = mrand(1, 100), miss_for_anomaly(base_miss, anom.section)
+                local hit = roll > miss
                 if mem_on then known[anom.name] = { last_seen = current_time, detected = hit } end
                 if hit then
                     tinsert(detected, anom.name)
                     dbg_log("DETECT", "[%s] (%s) detected [%s] (roll %d > %d%%)",
-                        npc:name() or "?", rank, anom.name, roll, final_miss)
+                        npc:name() or "?", rank, anom.name, roll, miss)
                 else
                     dbg_verbose("DETECT", "[%s] (%s) missed [%s] (roll %d <= %d%%)",
-                        npc:name() or "?", rank, anom.name, roll, final_miss)
+                        npc:name() or "?", rank, anom.name, roll, miss)
                 end
             end
         end
@@ -446,23 +666,14 @@ function update_npc_restrictions(npc, detection_radius)
         end
     end
 
-    -- Feel (engine routing + bolts) goes to the squad SCOUT (always probing, so the squad has a
-    -- prober and shapeless fields get scouted) and to any RECENT VICTIM (st.contacted -- it just
-    -- got hit and is backing away). Decoupled from the detection roll: with g_ai_die_in_anomaly
-    -- = 0 the engine ignores anomalies unless feel is on, and gating feel on the roll collapses
-    -- to almost no feeling. Detection gates restrictions (below), not feel.
-    local feel_on = false
-    if get_mcm_setting("engine_avoidance", true) then
-        feel_on = is_squad_scout(npc) or (st.contacted == true)
-    end
-    set_npc_feel(npc, st, feel_on)
+    elect_feel(npc, st, npc_pos, nearby, true)
 
     if #detected > 0 then
         -- Apply restrictions (hard navmesh obstacles for shape-blocking types; a no-op for
         -- shapeless electric/acidic, which only the elected feeler can route around). Only
         -- re-issue on change -- re-applying an identical set every tick forces a path rebuild
         -- and makes the NPC stutter-step ~every 2s.
-        if not same_restriction_set(detected, st.restrictions) then 
+        if not restrictions_in_place(npc, st, detected) then
             -- Force an immediate reroute only for a CLOSE new anomaly. add_restrictions just
             -- updates the border set (silent -- the engine uses it on its next recompute);
             -- invalidate_restrictions forces the rebuild now. A far new anomaly entering the
@@ -476,7 +687,7 @@ function update_npc_restrictions(npc, detection_radius)
 
         -- Stuck routing around the field? Give up and sprint through.
         local stuck_ms = get_mcm_setting("npc_stuck_timeout", 40) * 1000
-        if avoidance_stalled(npc, st, npc_pos, current_time, stuck_ms) then
+        if avoidance_stalled(npc, st, npc_pos, current_time, stuck_ms, arrived) then
             if is_debug_enabled() then
                 dbg_log("PUSH_THROUGH", "[%s] stalled: %ds without progress, %ds in avoidance %s feel=%s %s",
                     npc:name() or "?", mfloor((current_time - st.restrict_start) / 1000),

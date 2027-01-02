@@ -1,0 +1,880 @@
+local pairs = pairs
+local ipairs = ipairs
+local tostring = tostring
+local mabs = math.abs
+local msqrt = math.sqrt
+local mrad = math.rad
+local mcos = math.cos
+local sformat = string.format
+local msin = math.sin
+
+local safe_call = zz_nda_core.safe_call
+local dbg_log = zz_nda_core.dbg_log
+local is_debug_enabled = zz_nda_core.is_debug_enabled
+local surge_started = zz_nda_core.surge_started
+local surge_paused = zz_nda_core.surge_paused
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local get_mcm_setting = zz_nda_core.get_mcm_setting
+
+local npc_state = zz_nda_state.npc_state
+
+local is_position_in_anomaly = zz_nda_cache.is_position_in_anomaly
+local get_moving_zones = zz_nda_cache.get_moving_zones
+local get_nearby_anomalies = zz_nda_cache.get_nearby_anomalies
+local zone_contains = zz_nda_cache.zone_contains
+
+local is_wounded = zz_nda_npc.is_wounded
+local can_evade = zz_nda_npc.can_evade
+local get_running_miss_chance = zz_nda_npc.get_running_miss_chance
+local get_base_miss = zz_nda_npc.get_base_miss
+local miss_for_anomaly = zz_nda_npc.miss_for_anomaly
+local motion_text = zz_nda_npc.motion_text
+
+evaid = 188731
+actid = 188731
+wait_evaid = 188732
+wait_actid = 188732
+
+local SCHEME = "nda_flee"
+
+-- A moving anomaly cannot be routed around: the engine builds a restriction border once, where
+-- the zone stood at the time. So whoever it hits, or whoever sees it coming, runs until it is
+-- FLEE_CLEAR_DIST away.
+local FLEE_CLEAR_DIST = 12
+local FLEE_MS = 8000
+local FLEE_MAX_MS = 15000
+
+-- An NPC whose way leads through the anomaly's roaming area would turn back forever, so after
+-- FLEE_LIMIT runs within FLEE_WINDOW_MS it carries on with what it was doing. One whose job is
+-- there has nowhere else to go, so it waits nearby instead, for as long as the anomaly stays.
+-- One in a fight runs as often as it needs to, but only when the anomaly can hurt it, and goes
+-- back to the fight once clear.
+local FLEE_LIMIT = 3
+local FLEE_WINDOW_MS = 60000
+local WAIT_ZONE_DIST = 20
+local WAIT_RETREAT_DIST = 8
+local WAIT_RETRY_MS = 1500
+local WAIT_CHECK_MS = 2000
+local WAIT_LOOK_MS = 1000
+local ROUTE_SCHEMES = { walker = true, patrol = true, beh = true }
+
+local HARMLESS_DIST = 110
+local BLOWOUT_CLASSES = { ZS_MBALD = true, ZS_TORRD = true }
+
+local FLEE_ANGLES = { 0, 30, -30, 60, -60, 90, -90 }
+local FLEE_DISTANCES = { 14, 10, 7 }
+local TURN_DISTANCE = 12
+local FLEE_MIN_GAIN = 4
+local FLEE_ENOUGH = 16
+local FLEE_MAX_CLIMB = 3
+
+local SLIP_DISTANCES = { 20, 16, 12 }
+local SLIP_END_DIST = 10
+local SLIP_RETRY_MS = 5000
+local ROUTE_STEP = 1
+local ROUTE_MARGIN = 2
+local ROUTE_CLEAR = 5
+local ROUTE_CHECK_MS = 250
+
+local SPOT_DIST = 10
+local SPOT_PASS_DIST = 4
+local SPOT_AHEAD_MS = 2000
+local SPOT_CHECK_MS = 250
+local SPOT_GAP_MS = 1000
+
+local FROZEN_CHECK_MS = 500
+local FROZEN_DIST = 0.5
+
+local STILL_CLEAR_MARGIN = 3
+local STILL_CLEAR_DIST = 7
+local STILL_RETRY_MS = 10000
+local ZONES_RANGE = 45
+local STILL_RANGE = 15
+local INVALID_VERTEX = 4294967295
+
+
+-- [ Decision ]--
+
+local function can_hurt(zone)
+    local section = zone:section()
+    if not BLOWOUT_CLASSES[SYS_GetParam(0, section, "class")]
+       or SYS_GetParam(1, section, "use_secondary_hit", false) then
+        return true
+    end
+    return not db.actor or db.actor:position():distance_to(zone:position()) <= HARMLESS_DIST
+end
+
+function works_here(npc)
+    local id = npc:id()
+    local storage = db.storage[id]
+    if storage and ROUTE_SCHEMES[storage.active_scheme] then return false end
+    local obj = alife_object(id)
+    local smart_id = obj and obj.m_smart_terrain_id
+    if not smart_id or smart_id == 65535 then return false end
+    local smart = alife_object(smart_id)
+    local info = smart and smart.npc_info and smart.npc_info[id]
+    return info ~= nil and info.begin_job == true
+end
+
+local function begin_run(npc, flee, now)
+    flee.waiting = nil
+    flee.started, flee.till = now, now + FLEE_MS
+    dbg_log("FLEE", "[%s] running from [%s] (at its camp)", npc:name() or "?", flee.zone_name)
+end
+
+local function begin_wait(npc, flee, reason, retry_ms)
+    local now = time_global()
+    dbg_log("FLEE", "[%s] stopped running from [%s] after %.1fs (%s), keeping away from its camp",
+        npc:name() or "?", flee.zone_name, (now - flee.started) / 1000, reason)
+    flee.waiting = true
+    flee.wait_since = flee.wait_since or now
+    flee.retry_at = now + (retry_ms or 0)
+    flee.check_at = flee.check_at or now + WAIT_CHECK_MS
+end
+
+local function nearest_moving_zone(pos, extra)
+    local best, best_dist = extra, extra and pos:distance_to(extra:position()) or math.huge
+    for _, zone in ipairs(get_moving_zones()) do
+        local dist = pos:distance_to(zone:position())
+        if dist < best_dist then best, best_dist = zone, dist end
+    end
+    return best, best_dist
+end
+
+local function switch_zone(flee, zone)
+    flee.zone_id, flee.zone_name = zone:id(), zone:name()
+end
+
+local function in_fight(npc)
+    return safe_call(npc.best_enemy, npc) ~= nil
+end
+
+local function describe_zone(zone)
+    return { id = zone:id(), section = zone:section(), pos = zone:position() }
+end
+
+local function run_from_moving(npc, flee, zone)
+    flee.still = nil
+    switch_zone(flee, zone)
+    dbg_log("FLEE", "[%s] running from [%s] (met on the way)", npc:name() or "?", flee.zone_name)
+end
+
+function get_clear(npc, contact)
+    if not contact or contact.moving or is_wounded(npc) or in_fight(npc) or not can_evade(npc) then return false end
+    local id = npc:id()
+    local storage = db.storage[id]
+    if not (storage and ROUTE_SCHEMES[storage.active_scheme]) then return false end
+
+    local st = npc_state[id]
+    if not st then return false end
+    if st.flee then return true end
+
+    local now = time_global()
+    if not st.feel_on and st.no_way_clear and now - st.no_way_clear < STILL_RETRY_MS then return false end
+
+    local zone = contact.id and level.object_by_id(contact.id)
+    if not zone or zone:name() ~= contact.name then return false end
+
+    st.flee = { zone_id = zone:id(), zone_name = zone:name(), started = now, till = now + FLEE_MS, still = true }
+    dbg_log("FLEE", "[%s] getting clear of [%s]", npc:name() or "?", contact.name)
+    return true
+end
+
+local function remember(st, zone, now, detected)
+    st.known_anomalies = st.known_anomalies or {}
+    st.known_anomalies[zone:name()] = { last_seen = now, detected = detected }
+end
+
+function start_flee(npc, zone, spotted)
+    if is_wounded(npc) then return false end
+    local fight = in_fight(npc)
+    if fight and not (can_hurt(zone) and can_evade(npc)) then return false end
+
+    local id = npc:id()
+    local st = npc_state[id]
+    if not st then st = {}; npc_state[id] = st end
+
+    local now = time_global()
+    remember(st, zone, now, true)
+    if fight and st.flee_blocked and now < st.flee_blocked then return false end
+    if fight and st.flee and st.flee.waiting then stop_flee(npc, "in combat") end
+
+    local flee = st.flee
+    if flee then
+        if flee.still then run_from_moving(npc, flee, zone) else switch_zone(flee, zone) end
+        if not flee.waiting then
+            flee.till = math.min(now + FLEE_MS, flee.started + FLEE_MAX_MS)
+        elseif now >= flee.retry_at then
+            begin_run(npc, flee, now)
+        end
+        return true
+    end
+
+    local camp = not fight and safe_call(works_here, npc) == true
+    if not camp and not fight then
+        if not can_hurt(zone) then return false end
+        if not st.flee_window or now - st.flee_window > FLEE_WINDOW_MS then
+            st.flee_window, st.flee_count = now, 0
+        end
+        if st.flee_count >= FLEE_LIMIT then return false end
+        st.flee_count = st.flee_count + 1
+    end
+
+    local pos = npc:position()
+    st.flee = {
+        zone_id = zone:id(), zone_name = zone:name(), started = now, till = now + FLEE_MS,
+        camp = camp, anchor = vector():set(pos.x, pos.y, pos.z),
+    }
+    dbg_log("FLEE", "[%s] running from [%s] (%s%s)", npc:name() or "?", zone:name() or "?",
+        fight and "in a fight" or camp and "at its camp" or st.flee_count .. " of " .. FLEE_LIMIT,
+        spotted and ", saw it coming" or "")
+    return true
+end
+
+local function is_closing_in(st, pos, zone, now)
+    local at, last = zone:position(), st.spot
+    local x, y, z = at.x - pos.x, at.y - pos.y, at.z - pos.z
+    st.spot = { id = zone:id(), x = x, y = y, z = z, time = now }
+    local dt = last and last.id == st.spot.id and now - last.time or 0
+    if dt <= 0 or dt > SPOT_GAP_MS then return false end
+
+    local vx, vy, vz = (x - last.x) / dt, (y - last.y) / dt, (z - last.z) / dt
+    local closing = -(x * vx + y * vy + z * vz)
+    if closing <= 0 then return false end
+    local ahead = math.min(closing / (vx * vx + vy * vy + vz * vz), SPOT_AHEAD_MS)
+    x, y, z = x + vx * ahead, y + vy * ahead, z + vz * ahead
+    return msqrt(x * x + y * y + z * z) < SPOT_PASS_DIST
+end
+
+local function notices(npc, st, zone, now)
+    local name = zone:name()
+    local memory_ms = math.max(get_mcm_setting("anomaly_memory_decay", 60) * 1000, SLIP_RETRY_MS)
+    local mem = st.known_anomalies and st.known_anomalies[name]
+    if mem and now - mem.last_seen > memory_ms then mem = nil end
+    if mem and mem.detected then return true end
+    if get_mcm_setting("shared_squad_memory", true)
+       and zz_nda_avoidance.squad_knows_anomaly(npc, name, now, memory_ms) then
+        return true
+    end
+    if mem then return false end
+
+    local miss = miss_for_anomaly(get_base_miss(npc), zone:section())
+    local roll = math.random(1, 100)
+    local seen = roll > miss
+    remember(st, zone, now, seen)
+    dbg_log("FLEE", "[%s] %s [%s] coming (roll %d %s %d%%)", npc:name() or "?",
+        seen and "noticed" or "didn't notice", name, roll, seen and ">" or "<=", miss)
+    return seen
+end
+
+function watch_moving(npc)
+    local id, now = npc:id(), time_global()
+    local st = npc_state[id]
+    if not st then st = {}; npc_state[id] = st end
+    if st.flee or st.spot_at and now < st.spot_at then return end
+    st.spot_at = now + SPOT_CHECK_MS
+    if not is_mod_enabled() or surge_paused() or zz_nda_main.is_ignore_level() then return end
+
+    local pos = npc:position()
+    local zone, dist = nearest_moving_zone(pos)
+    if not zone or dist > SPOT_DIST then
+        st.spot = nil
+        return
+    end
+    if is_closing_in(st, pos, zone, now) and not is_wounded(npc) and can_evade(npc) and can_hurt(zone)
+       and zz_nda_damage.should_enable_anomaly_damage(npc) and notices(npc, st, zone, now) then
+        start_flee(npc, zone, true)
+    end
+end
+
+function stop_flee(npc, reason)
+    local st = npc_state[npc:id()]
+    local flee = st and st.flee
+    if not flee then return end
+    if flee.waiting then
+        dbg_log("FLEE", "[%s] going back after %.0fs away from [%s] (%s)", npc:name() or "?",
+            (time_global() - flee.wait_since) / 1000, tostring(flee.zone_name), reason)
+    elseif flee.still then
+        dbg_log("FLEE", "[%s] stopped getting clear of [%s] after %.1fs (%s)",
+            npc:name() or "?", tostring(flee.zone_name), (time_global() - flee.started) / 1000, reason)
+    else
+        dbg_log("FLEE", "[%s] stopped running from [%s] after %.1fs (%s)",
+            npc:name() or "?", tostring(flee.zone_name), (time_global() - flee.started) / 1000, reason)
+    end
+    st.flee = nil
+end
+
+local function is_clear_of(npc, zone)
+    return not zone_contains(describe_zone(zone), npc:position(), STILL_CLEAR_MARGIN, STILL_CLEAR_DIST)
+        and npc:accessible(npc:level_vertex_id())
+end
+
+local function update_still(npc, flee, zone, now)
+    local nearest, nearest_dist = nearest_moving_zone(npc:position())
+    if nearest and nearest_dist < WAIT_RETREAT_DIST and can_hurt(nearest) then
+        run_from_moving(npc, flee, nearest)
+        return nearest, flee
+    end
+    if is_clear_of(npc, zone) then return stop_flee(npc, "out of it") end
+    if now > flee.till then return stop_flee(npc, "time is up") end
+    return zone, flee
+end
+
+local function update_flee(npc)
+    local st = npc_state[npc:id()]
+    local flee = st and st.flee
+    if not flee then return nil end
+
+    if is_wounded(npc) then return stop_flee(npc, "wounded") end
+
+    local zone = level.object_by_id(flee.zone_id)
+    if zone and zone:name() ~= flee.zone_name then zone = nil end
+    if flee.waiting then
+        local near_camp, camp_dist = nearest_moving_zone(flee.anchor, zone)
+        if near_camp and camp_dist <= WAIT_ZONE_DIST then zone = near_camp end
+        if zone then switch_zone(flee, zone) end
+    end
+    if not zone then return stop_flee(npc, "anomaly is gone") end
+
+    local fight = in_fight(npc)
+    if fight and (flee.waiting or not can_hurt(zone)) then return stop_flee(npc, "in combat") end
+
+    local now = time_global()
+    if flee.still then return update_still(npc, flee, zone, now) end
+
+    local nearest, nearest_dist = nearest_moving_zone(npc:position(), zone)
+    if flee.waiting then
+        if surge_started() then return stop_flee(npc, "emission") end
+        if flee.anchor:distance_to(zone:position()) > WAIT_ZONE_DIST then
+            return stop_flee(npc, "anomaly moved off")
+        end
+        if now >= flee.check_at then
+            flee.check_at = now + WAIT_CHECK_MS
+            if not safe_call(works_here, npc) then return stop_flee(npc, "no longer works there") end
+        end
+        if nearest_dist < WAIT_RETREAT_DIST and now >= flee.retry_at then
+            zone = nearest
+            switch_zone(flee, zone)
+            begin_run(npc, flee, now)
+        end
+        return zone, flee
+    end
+
+    local dist = npc:position():distance_to(zone:position())
+    if dist >= FLEE_CLEAR_DIST and nearest_dist < WAIT_RETREAT_DIST and (flee.camp or can_hurt(nearest)) then
+        zone, dist = nearest, nearest_dist
+        switch_zone(flee, zone)
+    end
+
+    local reason = dist >= FLEE_CLEAR_DIST and "clear" or now > flee.till and "time is up"
+    if reason then
+        if fight or not flee.camp then return stop_flee(npc, reason) end
+        begin_wait(npc, flee, reason)
+    end
+    return zone, flee
+end
+
+-- The zone the NPC is running from, or nil once the run is over.
+function flee_zone(npc)
+    local zone, flee = update_flee(npc)
+    return zone and not flee.waiting and zone or nil
+end
+
+function wait_zone(npc)
+    local zone, flee = update_flee(npc)
+    return zone and flee.waiting and zone or nil
+end
+
+local function is_route_clear(a, b, zones, still)
+    local length = a:distance_to(b)
+    local steps = math.max(1, math.ceil(length / ROUTE_STEP))
+    local last = {}
+    for i = 1, #zones do last[i] = a:distance_to(zones[i]:position()) end
+    for step = 1, steps do
+        local k = step / steps
+        local p = vector():set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k)
+        for i = 1, #zones do
+            local zone = zones[i]
+            local dist = p:distance_to(zone:position())
+            if dist < last[i] then
+                if zone_contains(describe_zone(zone), p, ROUTE_MARGIN, ROUTE_CLEAR) then return false end
+            end
+            last[i] = dist
+        end
+        for i = 1, still and #still or 0 do
+            if zone_contains(still[i], p, 1.0, 4) then return false end
+        end
+    end
+    return true
+end
+
+local function zones_near(pos, zone)
+    local zones, listed = {}, false
+    for _, other in ipairs(get_moving_zones()) do
+        if other:id() == zone:id() then listed = true end
+        if pos:distance_to(other:position()) < ZONES_RANGE then zones[#zones + 1] = other end
+    end
+    if not listed then zones[#zones + 1] = zone end
+    return zones
+end
+
+local function nearest_distance(pos, zones)
+    local best = math.huge
+    for i = 1, #zones do best = math.min(best, pos:distance_to(zones[i]:position())) end
+    return best
+end
+
+local function find_way_past(npc, pos, zones)
+    local base = npc:level_vertex_id()
+    local still = get_nearby_anomalies(pos, SLIP_DISTANCES[1] + STILL_RANGE)
+    local best_vid, best_pos, best_score = nil, nil, 0
+    for angle = 0, 345, 15 do
+        local dir = vector():set(mcos(mrad(angle)), 0, msin(mrad(angle)))
+        for _, dist in ipairs(SLIP_DISTANCES) do
+            local vid = level.vertex_in_direction(base, dir, dist)
+            if vid and vid < INVALID_VERTEX and vid ~= base and npc:accessible(vid) then
+                local p = level.vertex_position(vid)
+                local away = nearest_distance(p, zones)
+                local score = math.min(away, FLEE_ENOUGH)
+                if away >= SLIP_END_DIST and score > best_score + 0.01 and mabs(p.y - pos.y) <= FLEE_MAX_CLIMB
+                   and is_route_clear(pos, p, zones, still) then
+                    best_vid, best_pos, best_score = vid, p, score
+                end
+            end
+        end
+    end
+    return best_vid, best_pos
+end
+
+function slip_past(npc, zone)
+    local st = npc_state[npc:id()]
+    local now = time_global()
+    if st.slip_after and now < st.slip_after then return nil, "waiting to try a way past again" end
+
+    local pos = npc:position()
+    local vid, dest = find_way_past(npc, pos, zones_near(pos, zone))
+    if not vid then return nil, "no way past" end
+
+    st.slip_after = now + SLIP_RETRY_MS
+    local miss, roll = get_running_miss_chance(npc), math.random(1, 100)
+    if roll <= miss then
+        dbg_log("FLEE", "[%s] missed a way past [%s] (roll %d <= %d%%)", npc:name() or "?", zone:name(), roll, miss)
+        return nil, "missed the way past"
+    end
+    dbg_log("FLEE", "[%s] slipping past [%s] (roll %d > %d%%)", npc:name() or "?", zone:name(), roll, miss)
+    return vid, dest
+end
+
+-- The reachable vertex furthest from `zone` and the other moving anomalies, and from `anchor`
+-- when given, that is not in another anomaly. Tries straight lines first, then lines with one
+-- turn in them, none of them through an anomaly in `still`. The third result is true for a
+-- straight line.
+function pick_flee_vertex(npc, zone, anchor, still)
+    local pos, from = npc:position(), zone:position()
+    local dx, dz = pos.x - from.x, pos.z - from.z
+    local len = msqrt(dx * dx + dz * dz)
+    if len < 0.1 then
+        local dir = npc:direction()
+        dx, dz = dir.x, dir.z
+        len = msqrt(dx * dx + dz * dz)
+        if len < 0.1 then return nil end
+    end
+    dx, dz = dx / len, dz / len
+
+    local here = pos:distance_to(from)
+    local rejected = { short = 0, blocked = 0, restricted = 0, steep = 0, anomaly = 0 }
+    local best_vid, best_pos, best_score, best_dist, best_straight = nil, nil, 0, 0, nil
+    local zones = zones_near(pos, zone)
+    local start = npc:level_vertex_id()
+
+    local function try(base, base_pos, ax, az, dist)
+        local vid = level.vertex_in_direction(base, vector():set(ax, 0, az), dist)
+        if not vid or vid >= INVALID_VERTEX or vid == base then
+            rejected.blocked = rejected.blocked + 1
+            return nil
+        end
+        if not npc:accessible(vid) then
+            rejected.restricted = rejected.restricted + 1
+            return nil
+        end
+        local p = level.vertex_position(vid)
+        if mabs(p.y - base_pos.y) > FLEE_MAX_CLIMB then
+            rejected.steep = rejected.steep + 1
+            return nil
+        end
+        local away = p:distance_to(from)
+        if away - here < FLEE_MIN_GAIN then
+            rejected.short = rejected.short + 1
+            return vid, p
+        end
+        local clear = nearest_distance(p, zones)
+        local score = math.min(clear, FLEE_ENOUGH)
+        if anchor then score = score + math.min(p:distance_to(anchor), FLEE_ENOUGH) / 2 end
+        if score > best_score + 0.01 then
+            if clear < ROUTE_CLEAR or is_position_in_anomaly(p, 4, 1.0)
+               or not is_route_clear(base_pos, p, zones, still) then
+                rejected.anomaly = rejected.anomaly + 1
+            else
+                best_vid, best_pos, best_score, best_dist = vid, p, score, clear
+                best_straight = base == start
+            end
+        end
+        return vid, p
+    end
+
+    local turns = {}
+    for _, angle in ipairs(FLEE_ANGLES) do
+        local c, s = mcos(mrad(angle)), msin(mrad(angle))
+        local ax, az = dx * c - dz * s, dx * s + dz * c
+        for i, dist in ipairs(FLEE_DISTANCES) do
+            local vid, p = try(start, pos, ax, az, dist)
+            if i == 1 and vid and is_route_clear(pos, p, zones, still) then turns[#turns + 1] = { vid = vid, pos = p } end
+        end
+    end
+
+    if best_dist < FLEE_CLEAR_DIST then
+        for _, turn in ipairs(turns) do
+            for angle = 0, 315, 45 do
+                try(turn.vid, turn.pos, mcos(mrad(angle)), msin(mrad(angle)), TURN_DISTANCE)
+            end
+        end
+    end
+
+    if not best_vid then
+        return nil, string.format("%d too close, %d blocked, %d restricted, %d too steep, %d in another anomaly",
+            rejected.short, rejected.blocked, rejected.restricted, rejected.steep, rejected.anomaly)
+    end
+    return best_vid, best_pos, best_straight
+end
+
+local function others_near(npc, zone)
+    local pos, others = npc:position(), {}
+    for _, anom in ipairs(get_nearby_anomalies(pos, SLIP_DISTANCES[1] + STILL_RANGE)) do
+        if anom.id ~= zone:id() and not zone_contains(anom, pos, 1.0, 4) then others[#others + 1] = anom end
+    end
+    return others
+end
+
+function no_way_out(npc, why)
+    local st = npc_state[npc:id()]
+    local flee = st and st.flee
+    if not flee then return end
+    dbg_log("FLEE", "[%s] found no spot away from [%s]: %s", npc:name() or "?", flee.zone_name, tostring(why))
+    if flee.still then
+        st.no_way_clear = time_global()
+        return stop_flee(npc, "no spot found")
+    end
+    st.spot_at = time_global() + SLIP_RETRY_MS
+    local fight = in_fight(npc)
+    if fight then st.flee_blocked = time_global() + WAIT_RETRY_MS end
+    if flee.camp and not fight then
+        begin_wait(npc, flee, "nowhere to run", WAIT_RETRY_MS)
+    else
+        stop_flee(npc, "nowhere to run")
+    end
+end
+
+
+-- [ Diagnostics ]--
+
+local function anim_text(anim)
+    local states = anim and anim.states
+    if not states then return "?" end
+    return sformat("%s/%s", tostring(states.current_state or "none"), tostring(states.anim_marker or "free"))
+end
+
+local function state_mgr_step(mgr)
+    local planner = mgr and mgr.planner
+    return planner and planner:initialized() and planner:current_action_id() or nil
+end
+
+function log_frozen(npc)
+    local st = npc_state[npc:id()]
+    local flee = st and st.flee
+    if not flee then return end
+    if flee.waiting or is_wounded(npc) then
+        flee.from, flee.moved = nil, nil
+        return
+    end
+
+    local now, pos = time_global(), npc:position()
+    if not flee.from then
+        flee.from = vector():set(pos.x, pos.y, pos.z)
+        flee.from_at, flee.frozen_at = now, now + FROZEN_CHECK_MS
+        return
+    end
+    if flee.moved or now < flee.frozen_at then return end
+    flee.frozen_at = now + FROZEN_CHECK_MS
+    if pos:distance_to(flee.from) >= FROZEN_DIST then
+        flee.moved = true
+        return
+    end
+
+    local storage = db.storage[npc:id()]
+    local mgr = storage and storage.state_mgr
+    local spot = flee.vid and level.vertex_position(flee.vid)
+    dbg_log("FROZEN", "[%s] hasn't moved %.1fs into running from [%s]: %s step=%s anim=%s animstate=%s weapon_locked=%s turning=%s move_on=%s accessible=%s spot=%s spot_ok=%s pos=[%.1f, %.1f, %.1f]",
+        npc:name() or "?", (now - flee.from_at) / 1000, flee.zone_name,
+        safe_call(motion_text, npc) or "?",
+        tostring(safe_call(state_mgr_step, mgr)),
+        anim_text(mgr and mgr.animation), anim_text(mgr and mgr.animstate),
+        tostring(safe_call(state_mgr_weapon.weapon_locked, npc)),
+        tostring(safe_call(npc.is_body_turning, npc)),
+        tostring(safe_call(npc.movement_enabled, npc)),
+        tostring(safe_call(npc.accessible, npc, npc:level_vertex_id())),
+        spot and sformat("%.1fm", pos:distance_to(spot)) or "none",
+        flee.vid and tostring(safe_call(npc.accessible, npc, flee.vid)) or "none",
+        pos.x, pos.y, pos.z)
+end
+
+
+-- [ Scheme ]--
+
+class "evaluator_nda_flee" (property_evaluator)
+
+function evaluator_nda_flee:__init(name) super(nil, name) end
+
+function evaluator_nda_flee:evaluate()
+    local npc = self.object
+    if not npc or not npc:alive() then return false end
+    safe_call(watch_moving, npc)
+    local zone = safe_call(flee_zone, npc)
+    if zone and is_debug_enabled() then safe_call(log_frozen, npc) end
+    return zone ~= nil
+end
+
+
+class "action_nda_flee" (action_base)
+
+function action_nda_flee:__init(name) super(nil, name) end
+
+function action_nda_flee:initialize()
+    action_base.initialize(self)
+    local npc = self.object
+    npc:set_desired_position()
+    npc:set_desired_direction()
+    npc:movement_enabled(true)
+    self.mental = npc:mental_state()
+    self.vid = nil
+end
+
+local function is_animating(npc)
+    local storage = db.storage[npc:id()]
+    local mgr = storage and storage.state_mgr
+    for _, anim in pairs({ mgr and mgr.animation, mgr and mgr.animstate }) do
+        if anim.states.current_state ~= nil or anim.states.anim_marker ~= nil then return true end
+    end
+    return false
+end
+
+local function run_from(action, npc, zone)
+    local now = time_global()
+    if action.vid and action.straight and now >= action.check_at then
+        action.check_at = now + ROUTE_CHECK_MS
+        local pos = npc:position()
+        if not is_route_clear(pos, action.dest, zones_near(pos, zone)) then
+            dbg_log("FLEE", "[%s] turning back, an anomaly moved into the way", npc:name() or "?")
+            action.vid = nil
+        end
+    end
+
+    if not action.vid or action.zone_id ~= zone:id() or npc:level_vertex_id() == action.vid then
+        local flee = npc_state[npc:id()].flee
+        local why
+        action.zone_id, action.check_at = zone:id(), now + ROUTE_CHECK_MS
+        action.vid, action.dest, action.straight = pick_flee_vertex(npc, zone, flee.camp and flee.anchor,
+            flee.still and others_near(npc, zone))
+        if not action.vid and flee.still then
+            why = action.dest
+        elseif not action.vid then
+            why = action.dest
+            action.vid, action.dest = slip_past(npc, zone)
+            if not action.vid then why = tostring(why) .. ", " .. action.dest end
+            action.straight = true
+        end
+        if not action.vid then
+            no_way_out(npc, why)
+            return true
+        end
+    end
+
+    if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
+    npc_state[npc:id()].flee.vid = action.vid
+    npc:set_dest_level_vertex_id(action.vid)
+    state_mgr.set_state(npc, "panic", nil, nil, { look_position = action.dest }, { fast_set = true })
+    if not is_animating(npc) then
+        npc:set_body_state(move.standing)
+        npc:set_mental_state(anim.panic)
+        npc:set_movement_type(move.run)
+    end
+    return true
+end
+
+function action_nda_flee:execute()
+    action_base.execute(self)
+    local npc = self.object
+    local zone = flee_zone(npc)
+    if not zone then return end
+    if not safe_call(run_from, self, npc, zone) then stop_flee(npc, "script error") end
+end
+
+function action_nda_flee:finalize()
+    action_base.finalize(self)
+    local npc = self.object
+    self.vid = nil
+    if not npc:alive() then return end
+    npc:clear_animations()
+    npc:movement_enabled(true)
+    npc:set_movement_type(move.walk)
+    npc:set_mental_state(self.mental)
+end
+
+
+class "evaluator_nda_wait" (property_evaluator)
+
+function evaluator_nda_wait:__init(name) super(nil, name) end
+
+function evaluator_nda_wait:evaluate()
+    local npc = self.object
+    if not npc or not npc:alive() then return false end
+    return safe_call(wait_zone, npc) ~= nil
+end
+
+
+class "action_nda_wait" (action_base)
+
+function action_nda_wait:__init(name) super(nil, name) end
+
+function action_nda_wait:initialize()
+    action_base.initialize(self)
+    local npc = self.object
+    npc:set_desired_position()
+    npc:set_desired_direction()
+    if npc:path_type() ~= game_object.level_path then npc:set_path_type(game_object.level_path) end
+    npc:set_dest_level_vertex_id(npc:level_vertex_id())
+    self.look_at = 0
+end
+
+function action_nda_wait:execute()
+    action_base.execute(self)
+    local npc = self.object
+    if time_global() < self.look_at then return end
+    local zone = wait_zone(npc)
+    if not zone then return end
+    self.look_at = time_global() + WAIT_LOOK_MS
+    state_mgr.set_state(npc, "guard", nil, nil, { look_position = zone:position() }, { fast_set = true })
+end
+
+function action_nda_wait:finalize()
+    action_base.finalize(self)
+    local npc = self.object
+    if npc:alive() then npc:movement_enabled(true) end
+end
+
+
+-- [ Binding ]--
+
+local function bind(npc, temp)
+    local manager = npc:motivation_action_manager()
+    if not npc:alive() or npc:section() == "actor_visual_stalker" then
+        manager:add_evaluator(evaid, property_evaluator_const(false))
+        manager:add_evaluator(wait_evaid, property_evaluator_const(false))
+        temp.needs_configured = false
+        return
+    end
+    manager:add_evaluator(evaid, evaluator_nda_flee("eva_nda_flee"))
+    local action = action_nda_flee("act_nda_flee")
+    action:add_precondition(world_property(stalker_ids.property_alive, true))
+    action:add_precondition(world_property(evaid, true))
+    action:add_effect(world_property(evaid, false))
+    manager:add_action(actid, action)
+
+    manager:add_evaluator(wait_evaid, evaluator_nda_wait("eva_nda_wait"))
+    local wait = action_nda_wait("act_nda_wait")
+    wait:add_precondition(world_property(stalker_ids.property_alive, true))
+    wait:add_precondition(world_property(stalker_ids.property_enemy, false))
+    wait:add_precondition(world_property(stalker_ids.property_danger, false))
+    wait:add_precondition(world_property(stalker_ids.property_anomaly, false))
+    wait:add_precondition(world_property(evaid, false))
+    wait:add_precondition(world_property(wait_evaid, true))
+    wait:add_effect(world_property(wait_evaid, false))
+    manager:add_action(wait_actid, wait)
+
+    temp.action, temp.wait = action, wait
+end
+
+function setup_generic_scheme(npc, ini, scheme, section, stype, temp)
+    xr_logic.assign_storage_and_bind(npc, ini, SCHEME, section, temp)
+end
+
+function add_to_binder(npc, ini, scheme, section, storage, temp)
+    local ok, err = pcall(bind, npc, temp)
+    if ok then return end
+    printf("[NDA][FLEE] [%s] could not add the behaviour: %s", npc:name(), tostring(err))
+    temp.action, temp.wait = nil, nil
+    temp.needs_configured = false
+    local manager = npc:motivation_action_manager()
+    manager:add_evaluator(evaid, property_evaluator_const(false))
+    manager:add_evaluator(wait_evaid, property_evaluator_const(false))
+end
+
+local function find_action(manager, id)
+    local action = manager:action(id)
+    if action and id >= stalker_ids.action_script and rawequal(action, manager:action(id + 1)) then
+        return nil
+    end
+    return action
+end
+
+local function block_actions(manager, ids, property)
+    local done = {}
+    for _, id in pairs(ids) do
+        local action = not done[id] and find_action(manager, id)
+        if action then action:add_precondition(world_property(property, false)) end
+        done[id] = true
+    end
+end
+
+function configure_actions(npc, ini, scheme, section, stype, temp)
+    if not temp.action then return end
+    local manager = npc:motivation_action_manager()
+    temp.action:add_precondition(world_property(xr_evaluators_id.sidor_wounded_base, false))
+    temp.wait:add_precondition(world_property(xr_evaluators_id.sidor_wounded_base, false))
+
+    local daily = {
+        idle   = xr_actions_id.state_mgr + 2,
+        alife  = xr_actions_id.alife,
+        corpse = xr_actions_id.corpse_exist,
+        help   = xr_actions_id.wounded_exist,
+        light  = axr_turn_on_campfire and axr_turn_on_campfire.actid,
+    }
+    block_actions(manager, daily, evaid)
+    block_actions(manager, daily, wait_evaid)
+
+    block_actions(manager, {
+        anomaly    = stalker_ids.action_anomaly_planner,
+        danger     = stalker_ids.action_danger_planner,
+        script     = xr_danger and xr_danger.actid,
+        combat     = stalker_ids.action_combat_planner,
+        cover      = axr_fight_from_cover and axr_fight_from_cover.actid,
+        friendly   = rx_ff and rx_ff.actid,
+        facer      = xrs_facer and xrs_facer.actid_facer,
+        steal_up   = xrs_facer and xrs_facer.actid_steal_up_facer,
+        camper     = xr_actions_id.combat_camper_base,
+        camper2    = xr_actions_id.combat_camper_base and xr_actions_id.combat_camper_base + 1,
+        monolith   = xr_actions_id.combat_monolith_base,
+        monolith2  = xr_actions_id.combat_monolith_base and xr_actions_id.combat_monolith_base + 1,
+        monolith3  = xr_actions_id.combat_monolith_base and xr_actions_id.combat_monolith_base + 2,
+        monolith4  = xr_actions_id.combat_monolith_base and xr_actions_id.combat_monolith_base + 3,
+    }, evaid)
+end
+
+function npc_add_precondition(action)
+    if not action then return end
+    action:add_precondition(world_property(evaid, false))
+    action:add_precondition(world_property(wait_evaid, false))
+end
+
+function on_game_start()
+    LoadScheme("zz_nda_flee", SCHEME, modules.stype_stalker)
+end

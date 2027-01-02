@@ -30,22 +30,28 @@
         <text>Presets</text>
     </string>
     <string id="ui_mcm_nda_preset_note">
-        <text>A preset sets every option on the Detection, Damage and Community pages at once. General and Debug are left alone. Press a preset button, then Apply. Conservative is what a fresh install uses.</text>
+        <text>A preset sets every option on the Detection, Damage and Faction Exclusions pages at once. General and Debug are left alone. Press a preset button, then Apply. Realistic is what a fresh install uses.</text>
     </string>
     <string id="ui_mcm_nda_preset_conservative">
         <text>Conservative preset</text>
     </string>
     <string id="ui_mcm_nda_preset_conservative_desc">
-        <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. Few extra bodies to loot. These are the default values.</text>
+        <text>NPCs avoid anomalies and only take anomaly damage while fighting, within 150m of the player, with at most 3 anomaly deaths a minute. They always notice anomalies while calmly walking or standing. The mod pauses during emissions. Few extra bodies to loot.</text>
     </string>
-    <string id="ui_mcm_nda_preset_sandbox">
-        <text>Sandbox preset</text>
+    <string id="ui_mcm_nda_preset_realistic">
+        <text>Realistic preset</text>
     </string>
-    <string id="ui_mcm_nda_preset_sandbox_desc">
-        <text>Anomalies are lethal at all times for every loaded NPC: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. The mod also stays active during emissions. Expect noticeably more dead stalkers.</text>
+    <string id="ui_mcm_nda_preset_realistic_desc">
+        <text>Anomalies are lethal at all times for every loaded NPC who isn't protected: no combat-only rule, no walking or standing immunity, no kill limit and no distance bubble. Every rank up to Veteran also misses more anomalies than with Conservative, most of all when walking or standing. NPCs notice them from 20m instead of 30m and only warn squadmates within 15m. The mod also stays active during emissions. Sin, Monolith, companions, traders and story characters stay immune. Expect more dead stalkers than with Conservative. These are the default values.</text>
+    </string>
+    <string id="ui_mcm_nda_preset_deadly">
+        <text>Deadly Zone preset</text>
+    </string>
+    <string id="ui_mcm_nda_preset_deadly_desc">
+        <text>Everything in the Realistic preset, and NPCs are worse at noticing anomalies. Squadmates don't warn each other, anomalies are only noticed from 15m, and every rank up to Expert misses more of them, especially when running or fighting. Armor still protects, and NPCs still try to escape once they are hurt. Expect the most dead stalkers, and the most bodies to loot.</text>
     </string>
     <string id="ui_mcm_nda_debug_title">
-        <text>РќР°СЃС‚СЂРѕР№РєРё РѕС‚Р»Р°РґРєРё</text>
+        <text>Настройки отладки</text>
     </string>
     <string id="ui_mcm_nda_detection_title">
         <text>Detection Settings</text>
@@ -54,7 +60,7 @@
         <text>Damage Settings</text>
     </string>
     <string id="ui_mcm_nda_movement_title">
-        <text>Movement State Multipliers</text>
+        <text>Miss Chance Multipliers</text>
     </string>
     <string id="ui_mcm_nda_rank_title">
         <text>Rank Base Miss Chance (%)</text>
@@ -106,7 +112,7 @@
         <text>Anomaly Death Map Spot</text>
     </string>
     <string id="ui_mcm_nda_debug_death_map_spot_desc">
-        <text>Mark a stalker who died in an anomaly on the map with a temporary red spot. The marker auto-clears after 5 minutes (and does not persist into saves).</text>
+        <text>Mark a stalker who died in an anomaly on the map with a temporary red spot. The marker clears itself after 5 minutes. If you load a save made before that, it stays until you use Cleanup Old Markers.</text>
     </string>
 
     <!-- ### Detection Settings ### -->
@@ -115,7 +121,7 @@
         <text>Detection Radius (m)</text>
     </string>
     <string id="ui_mcm_nda_base_detection_radius_desc">
-        <text>How far NPCs can detect anomalies. Higher = earlier detection but more pathfinding restrictions. Default: 30m</text>
+        <text>How far NPCs can detect anomalies. Higher = earlier detection but more pathfinding restrictions. Default: 20m</text>
     </string>
     
     <string id="ui_mcm_nda_cache_rebuild_delay">
@@ -136,7 +142,7 @@
         <text>Interaction Bubble</text>
     </string>
     <string id="ui_mcm_nda_bubble_enabled_desc">
-        <text>Only NPCs within the bubble radius of the player interact with anomalies (can be damaged, avoid, etc.). NPCs outside the bubble are skipped from anomaly damage. Turn off to process all online NPCs regardless of distance.</text>
+        <text>Only NPCs within the bubble radius of the player can be damaged by anomalies. NPCs outside it take no anomaly damage, and only avoid anomalies if Global Pathfinding is on. Turn off to treat all online NPCs the same regardless of distance.</text>
     </string>
     <string id="ui_mcm_nda_bubble_radius">
         <text>Bubble Radius (m)</text>
@@ -149,28 +155,35 @@
         <text>Global Pathfinding</text>
     </string>
     <string id="ui_mcm_nda_restrictions_ignore_radius_desc">
-        <text>If enabled, all NPCs avoid anomalies regardless of distance. If disabled, only NPCs within effect radius get restrictions.</text>
+        <text>If enabled, NPCs outside the interaction bubble avoid anomalies too. If disabled, only NPCs inside the bubble do. Makes no difference when Interaction Bubble is off. Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_anomaly_memory_decay">
         <text>Anomaly Memory (s)</text>
     </string>
     <string id="ui_mcm_nda_anomaly_memory_decay_desc">
-        <text>How long an NPC remembers a detected anomaly after leaving the area. Remembered anomalies bypass the miss roll, so avoidance stays reliable. Set to 0 to disable memory entirely. Default: 60s</text>
+        <text>How long an NPC remembers an anomaly after leaving the area. An anomaly they noticed is avoided without another roll. One they failed to notice stays unnoticed for this long, unless it hits them or a squadmate notices it. Set to 0 to disable memory, so NPCs roll again every 2 seconds. Default: 60s</text>
     </string>
 
     <string id="ui_mcm_nda_shared_squad_memory">
         <text>Shared Squad Memory</text>
     </string>
     <string id="ui_mcm_nda_shared_squad_memory_desc">
-        <text>When one squad member detects an anomaly, the rest of the squad routes around it too, without each rolling to notice it. Makes a squad avoid as a group instead of individually. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
+        <text>When one squad member detects an anomaly, squadmates within the Squad Sharing Range route around it too, without each rolling to notice it. Squadmates further away have to notice it themselves. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
+    </string>
+
+    <string id="ui_mcm_nda_squad_share_radius">
+        <text>Squad Sharing Range (m)</text>
+    </string>
+    <string id="ui_mcm_nda_squad_share_radius_desc">
+        <text>How close squadmates have to be to learn about an anomaly from each other. Lower = squads miss more anomalies. Only used when Shared Squad Memory is on. Default: 15m</text>
     </string>
 
     <string id="ui_mcm_nda_legacy_anomaly_ignores">
-        <text>РЎС‚Р°СЂС‹Рµ Р¶С‘СЃС‚РєРёРµ РёСЃРєР»СЋС‡РµРЅРёСЏ</text>
+        <text>Старые жёсткие исключения</text>
     </string>
     <string id="ui_mcm_nda_legacy_anomaly_ignores_desc">
-        <text>РџСЂРѕРґРѕР»Р¶Р°С‚СЊ РїСЂРѕРїСѓСЃРєР°С‚СЊ Р°РЅРѕРјР°Р»СЊРЅС‹Рµ РїРѕР»СЏ РїРѕ РєРѕРЅРєСЂРµС‚РЅС‹Рј Р»РѕРєР°С†РёСЏРј, РєРѕС‚РѕСЂС‹Рµ Р±С‹Р»Рё Р¶С‘СЃС‚РєРѕ РїСЂРѕРїРёСЃР°РЅС‹, РєРѕРіРґР° РѕР±С…РѕРґ РЅРµ РјРѕРі Р±РµР·РѕРїР°СЃРЅРѕ РїСЂРѕРІРѕРґРёС‚СЊ РќРџРЎ РІРѕРєСЂСѓРі РїР»РѕС‚РЅС‹С… РёР»Рё Р·Р°РјРєРЅСѓС‚С‹С… СЃРєРѕРїР»РµРЅРёР№ (РљРѕСЂРґРѕРЅ, РЎРІР°Р»РєР°, Р”РёРєР°СЏ С‚РµСЂСЂРёС‚РѕСЂРёСЏ, РђСЂРјРµР№СЃРєРёРµ СЃРєР»Р°РґС‹). Р’С‹РєР»СЋС‡РёС‚Рµ, С‡С‚РѕР±С‹ NDA СѓРїСЂР°РІР»СЏР» СЌС‚РёРјРё РїРѕР»СЏРјРё С‚РµРєСѓС‰РёРј РєРѕРЅРІРµР№РµСЂРѕРј (РѕР±С…РѕРґ, РїРѕРґР°РІР»РµРЅРёРµ СѓСЂРѕРЅР°, Рё С‡С‚РѕР±С‹ Р·Р°С‰РёС‚Р° РѕС‚ Р»СѓС‚Р° С‚СЂСѓРїРѕРІ РІРёРґРµР»Р° С‚РµР»Р°, СѓРїР°РІС€РёРµ РІРЅСѓС‚СЂРё РЅРёС…). РђРЅРѕРјР°Р»РёРё Р±РµР· СЂР°РґРёСѓСЃР° РїСЂРѕРїСѓСЃРєР°СЋС‚СЃСЏ РІСЃРµРіРґР°. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’РљР›</text>
+        <text>НПС не обходят аномальные поля на конкретных локациях, которые были жёстко прописаны, когда обход не мог безопасно проводить НПС вокруг плотных или замкнутых скоплений (Кордон, Свалка, Дикая территория, Армейские склады). Выключите, чтобы НПС обходили эти поля и не подходили к трупам внутри них. Настройки урона действуют там в любом случае. Костры, радиация, пси-поля и аномалии без радиуса не обходятся никогда. По умолчанию: ВКЛ</text>
     </string>
 
     <!-- ### Damage Settings ### -->
@@ -179,28 +192,28 @@
         <text>Outfit Protection</text>
     </string>
     <string id="ui_mcm_nda_enable_armor_damage_mult_desc">
-        <text>Apply damage reduction based on NPC outfit. Reads protection values from outfit configs (burn, shock, chemical, etc).</text>
+        <text>Stalkers take the anomaly damage you would take in the same outfit and helmet, including your difficulty setting. Higher ranks get up to 20% extra protection, in place of the artefacts and drugs you can use.</text>
     </string>
     
     <string id="ui_mcm_nda_immune_zero_miss_chance">
         <text>Immune at 0% Miss</text>
     </string>
     <string id="ui_mcm_nda_immune_zero_miss_chance_desc">
-        <text>NPCs with 0% base miss chance become completely immune to anomaly damage. Safety net for veterans.</text>
+        <text>NPCs whose rank has a 0% base miss chance are completely immune to anomaly damage. No rank is at 0% by default, so this only matters if you set one to 0% on the Rank Base Miss Chance page.</text>
     </string>
     
     <string id="ui_mcm_nda_combat_only_damage">
-        <text>РЈСЂРѕРЅ С‚РѕР»СЊРєРѕ РІ Р±РѕСЋ</text>
+        <text>Урон только в бою</text>
     </string>
     <string id="ui_mcm_nda_combat_only_damage_desc">
-        <text>РќРџРЎ РїРѕР»СѓС‡Р°СЋС‚ СѓСЂРѕРЅ РѕС‚ Р°РЅРѕРјР°Р»РёР№ С‚РѕР»СЊРєРѕ РІ Р±РѕСЋ (РµСЃС‚СЊ РІСЂР°Рі). Р’РЅРµ Р±РѕСЏ РѕРЅРё РїРѕ-РїСЂРµР¶РЅРµРјСѓ РѕР±РЅР°СЂСѓР¶РёРІР°СЋС‚ Рё РѕР±С…РѕРґСЏС‚ Р°РЅРѕРјР°Р»РёРё, РЅРѕ РЅРµ РїРѕР»СѓС‡Р°СЋС‚ СѓСЂРѕРЅ РѕС‚ Р·РѕРЅ, РјРёРјРѕ РєРѕС‚РѕСЂС‹С… РїСЂРѕС…РѕРґСЏС‚. РџРѕРєР° СЌС‚РѕС‚ РїР°СЂР°РјРµС‚СЂ Р’РљР›, РѕРЅ РїРµСЂРµРѕРїСЂРµРґРµР»СЏРµС‚ "РќРµСѓСЏР·РІРёРјРѕСЃС‚СЊ РёРґСѓС‰РёС… РќРџРЎ", "РЎС‚РѕСЏС‰РёРµ РќРџРЎ РЅРµСѓСЏР·РІРёРјС‹", "РџРµСЂРёРѕРґ Р·Р°С‰РёС‚С‹" Рё РјРЅРѕР¶РёС‚РµР»Рё РїСЂРѕРјР°С…Р° РїРѕ РґРІРёР¶РµРЅРёСЋ/СЂР°РЅРіСѓ (РІРЅРµ Р±РѕСЏ РќРџРЎ Рё С‚Р°Рє РЅРµСѓСЏР·РІРёРјС‹); РІС‹РєР»СЋС‡РёС‚Рµ РµРіРѕ, С‡С‚РѕР±С‹ РёСЃРїРѕР»СЊР·РѕРІР°С‚СЊ СЌС‚Рё РЅР°СЃС‚СЂРѕР№РєРё. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’РљР›</text>
+        <text>НПС получают урон от аномалий только в бою (есть враг). Вне боя они по-прежнему обнаруживают и обходят аномалии, но не получают урон от зон, мимо которых проходят. Пока этот параметр ВКЛ, неуязвимость идущих и стоящих НПС и шансы промаха влияют только на то, кто замечает и обходит аномалии, а "Период защиты" не действует. Выключите его, чтобы урон вне боя определяли эти две неуязвимости и "Период защиты". По умолчанию: ВЫКЛ</text>
     </string>
 
     <string id="ui_mcm_nda_active_during_surge">
         <text>Stay Active During Emissions</text>
     </string>
     <string id="ui_mcm_nda_active_during_surge_desc">
-        <text>Keep anomaly detection, avoidance and the damage rules running during emissions and psi storms. When OFF the mod pauses for the whole event: stalkers stop updating which anomalies they avoid, and any anomaly can hurt any stalker regardless of the Damage settings. Default: OFF</text>
+        <text>Keep anomaly detection, avoidance and the damage rules running during emissions and psi storms. When OFF the mod pauses for the whole event: stalkers stop updating which anomalies they avoid, and whoever could or couldn't be hurt by anomalies when it began stays that way until it ends. Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_block_anomalies_on_corpses">
@@ -210,6 +223,12 @@
         <text>Prevent anomalies from activating on dead bodies. Stops ragdoll physics glitches and improves performance.</text>
     </string>
 
+    <string id="ui_mcm_nda_keep_camps_clear">
+        <text>Keep Anomalies Off Campfires</text>
+    </string>
+    <string id="ui_mcm_nda_keep_camps_clear_desc">
+        <text>New dynamic anomalies aren't placed on top of campfires. They can still appear around a camp: still ones about 8m from the fire, and ones that move, like ghosts, 15m. Anomalies already on a map stay until you come back to it after an emission. Works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either. Default: ON</text>
+    </string>
     <string id="ui_mcm_nda_block_corpse_loot_in_anomalies">
         <text>Block Loot in Anomalies</text>
     </string>
@@ -223,32 +242,32 @@
         <text>Walking NPCs Immune</text>
     </string>
     <string id="ui_mcm_nda_walking_immunity_desc">
-        <text>While walking and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Covers only the walking state: standing has its own toggle, and running and combat roll the Movement State Multipliers. Default: ON</text>
+        <text>While walking and not in combat, NPCs always detect and avoid anomalies and take no anomaly damage. Covers only the walking state: standing has its own toggle, and running and combat roll the Movement State Multipliers. Default: OFF</text>
     </string>
     <string id="ui_mcm_nda_standing_immunity">
-        <text>РЎС‚РѕСЏС‰РёРµ РќРџРЎ РЅРµСѓСЏР·РІРёРјС‹</text>
+        <text>Стоящие НПС неуязвимы</text>
     </string>
     <string id="ui_mcm_nda_standing_immunity_desc">
-        <text>РЎС‚РѕСЏ РЅР° РјРµСЃС‚Рµ Рё РІРЅРµ Р±РѕСЏ, РќРџРЎ РІСЃРµРіРґР° РѕР±РЅР°СЂСѓР¶РёРІР°СЋС‚ Рё РѕР±С…РѕРґСЏС‚ Р°РЅРѕРјР°Р»РёРё Рё РЅРµ РїРѕР»СѓС‡Р°СЋС‚ СѓСЂРѕРЅ РѕС‚ РЅРёС…. Р—Р°С‰РёС‰Р°РµС‚ РќРџРЎ, С‡СЊСЏ С‚РѕС‡РєР° РїРѕСЃС‚Р° РёР»Рё РєРѕСЃС‚СЂР° РЅР°С…РѕРґРёС‚СЃСЏ РїСЂСЏРјРѕ РІ Р°РЅРѕРјР°Р»СЊРЅРѕРј РїРѕР»Рµ: РѕРЅРё СѓРїРѕСЂРЅРѕ РІРѕР·РІСЂР°С‰Р°СЋС‚СЃСЏ РЅР° СЌС‚Сѓ С‚РѕС‡РєСѓ Рё РёРЅР°С‡Рµ РїРѕРіРёР±Р°Р»Рё Р±С‹ С‚Р°Рј РѕРґРёРЅ Р·Р° РґСЂСѓРіРёРј. Р Р°Р±РѕС‚Р°РµС‚ РЅРµР·Р°РІРёСЃРёРјРѕ РѕС‚ РѕРїС†РёРё РЅРµСѓСЏР·РІРёРјРѕСЃС‚Рё РёРґСѓС‰РёС… РќРџРЎ, С‚Р°Рє С‡С‚Рѕ С…РѕРґСЊР±Р° Рё Р±РµРі РјРѕРіСѓС‚ РѕСЃС‚Р°РІР°С‚СЊСЃСЏ СЃРјРµСЂС‚РµР»СЊРЅС‹РјРё. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’РљР›</text>
+        <text>Стоя на месте и вне боя, НПС всегда обнаруживают и обходят аномалии и не получают урон от них. Защищает НПС, чья точка поста или костра находится прямо в аномальном поле: они упорно возвращаются на эту точку и иначе погибали бы там один за другим. Работает независимо от опции неуязвимости идущих НПС, так что ходьба и бег могут оставаться смертельными. По умолчанию: ВЫКЛ</text>
     </string>
     <string id="ui_mcm_nda_safe_grace_period">
-        <text>РџРµСЂРёРѕРґ Р·Р°С‰РёС‚С‹ (СЃРµРє)</text>
+        <text>Период защиты (сек)</text>
     </string>
     <string id="ui_mcm_nda_safe_grace_period_desc">
-        <text>РџРѕСЃР»Рµ С‚РѕРіРѕ РєР°Рє СЃРїРѕРєРѕР№РЅС‹Р№ РќРџРЎ (СЃС‚РѕРёС‚/РёРґС‘С‚, Р±РµР· РІСЂР°РіР°) РїРµСЂРµС…РѕРґРёС‚ РЅР° Р±РµРі, РѕРЅ РѕСЃС‚Р°С‘С‚СЃСЏ РЅРµСѓСЏР·РІРёРј Рє СѓСЂРѕРЅСѓ РѕС‚ Р°РЅРѕРјР°Р»РёР№ РµС‰С‘ СЃС‚РѕР»СЊРєРѕ СЃРµРєСѓРЅРґ, С‡С‚РѕР±С‹ Р±РµРіСѓС‰РёР№ СЃС‚Р°Р»РєРµСЂ РЅРµ РїРѕР»СѓС‡Р°Р» СѓСЂРѕРЅ РјРіРЅРѕРІРµРЅРЅРѕ. Р’ Р±РѕСЋ Р·Р°С‰РёС‚Р° РЅРµ РґРµР№СЃС‚РІСѓРµС‚. 0 РѕС‚РєР»СЋС‡Р°РµС‚ РїРµСЂРёРѕРґ Р·Р°С‰РёС‚С‹. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: 10</text>
+        <text>После того как спокойный НПС (стоит/идёт, без врага) переходит на бег, он остаётся неуязвим к урону от аномалий ещё столько секунд, чтобы бегущий сталкер не получал урон мгновенно. Действует только после неуязвимого состояния, поэтому не работает, если неуязвимость и идущих, и стоящих НПС выключена. В бою защита не действует. 0 отключает период защиты. По умолчанию: 10</text>
     </string>
     <string id="ui_mcm_nda_standing_miss_multiplier">
         <text>Standing</text>
     </string>
     <string id="ui_mcm_nda_standing_miss_multiplier_desc">
-        <text>Miss chance multiplier when NPC is standing still. Lower = more careful observation. Default: 0.3x</text>
+        <text>Miss chance multiplier when NPC is standing still. Lower = more careful observation. Default: 0.5x</text>
     </string>
     
     <string id="ui_mcm_nda_walking_miss_multiplier">
         <text>Walking</text>
     </string>
     <string id="ui_mcm_nda_walking_miss_multiplier_desc">
-        <text>Miss chance multiplier when NPC is walking. Default: 0.6x</text>
+        <text>Miss chance multiplier when NPC is walking. Default: 1.0x</text>
     </string>
     
     <string id="ui_mcm_nda_running_miss_multiplier">
@@ -258,6 +277,20 @@
         <text>Miss chance multiplier when NPC is running. Higher = more likely to miss anomalies. Default: 1.2x</text>
     </string>
     
+    <string id="ui_mcm_nda_fire_miss_multiplier">
+        <text>Fire Anomalies</text>
+    </string>
+    <string id="ui_mcm_nda_fire_miss_multiplier_desc">
+        <text>Extra miss chance multiplier for fire anomalies and fireballs, which are easier to see. Applied on top of the movement multipliers. 1.0 = same as any other anomaly. Default: 0.7x</text>
+    </string>
+
+    <string id="ui_mcm_nda_gravity_miss_multiplier">
+        <text>Gravity Anomalies</text>
+    </string>
+    <string id="ui_mcm_nda_gravity_miss_multiplier_desc">
+        <text>Extra miss chance multiplier for gravity anomalies and steam vents, which are harder to see. Applied on top of the movement multipliers. 1.0 = same as any other anomaly. Default: 1.3x</text>
+    </string>
+
     <string id="ui_mcm_nda_combat_miss_multiplier">
         <text>Combat</text>
     </string>
@@ -271,35 +304,35 @@
         <text>Novice</text>
     </string>
     <string id="ui_mcm_nda_rank_novice_miss_chance_desc">
-        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 70%</text>
+        <text>Base miss chance for Novice stalkers. Higher = more likely to walk into anomalies. Default: 75%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_trainee_miss_chance">
         <text>Trainee</text>
     </string>
     <string id="ui_mcm_nda_rank_trainee_miss_chance_desc">
-        <text>Base miss chance for Trainee stalkers. Default: 60%</text>
+        <text>Base miss chance for Trainee stalkers. Default: 65%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_experienced_miss_chance">
         <text>Experienced</text>
     </string>
     <string id="ui_mcm_nda_rank_experienced_miss_chance_desc">
-        <text>Base miss chance for Experienced stalkers. Default: 50%</text>
+        <text>Base miss chance for Experienced stalkers. Default: 55%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_professional_miss_chance">
         <text>Professional</text>
     </string>
     <string id="ui_mcm_nda_rank_professional_miss_chance_desc">
-        <text>Base miss chance for Professional stalkers. Default: 40%</text>
+        <text>Base miss chance for Professional stalkers. Default: 45%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_veteran_miss_chance">
         <text>Veteran</text>
     </string>
     <string id="ui_mcm_nda_rank_veteran_miss_chance_desc">
-        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 30%</text>
+        <text>Base miss chance for Veteran stalkers. 0% = never walks into anomalies. Default: 35%</text>
     </string>
     
     <string id="ui_mcm_nda_rank_expert_miss_chance">
@@ -326,161 +359,164 @@
     <!-- ### Anomaly Kill Rate Limit ### -->
 
     <string id="ui_mcm_nda_kill_rate_title">
-        <text>Р›РёРјРёС‚ СѓР±РёР№СЃС‚РІ Р°РЅРѕРјР°Р»РёСЏРјРё</text>
+        <text>Лимит убийств аномалиями</text>
     </string>
     <string id="ui_mcm_nda_kill_rate_limit">
-        <text>Р’РєР»СЋС‡РёС‚СЊ Р»РёРјРёС‚ СѓР±РёР№СЃС‚РІ</text>
+        <text>Включить лимит убийств</text>
     </string>
     <string id="ui_mcm_nda_kill_rate_limit_desc">
-        <text>РћРіСЂР°РЅРёС‡РёРІР°РµС‚, СЃРєРѕР»СЊРєРѕ РќРџРЎ Р°РЅРѕРјР°Р»РёРё РјРѕРіСѓС‚ СѓР±РёС‚СЊ РІ РјРёРЅСѓС‚Сѓ, РѕС‚РґРµР»СЊРЅРѕ РїРѕ С„СЂР°РєС†РёРё Рё РїРѕ СЂР°РЅРіСѓ. РќРџРЎ Р·Р°С‰РёС‰С‘РЅ РѕС‚ СѓСЂРѕРЅР° Р°РЅРѕРјР°Р»РёР№, РєР°Рє С‚РѕР»СЊРєРѕ Р›РР‘Рћ РµРіРѕ С„СЂР°РєС†РёСЏ, Р›РР‘Рћ РµРіРѕ СЂР°РЅРі РґРѕСЃС‚РёРіР°РµС‚ СЃРІРѕРµРіРѕ Р»РёРјРёС‚Р° Р·Р° СЃРєРѕР»СЊР·СЏС‰СѓСЋ РјРёРЅСѓС‚Сѓ. РљР°Р¶РґС‹Р№ Р»РёРјРёС‚ РЅРёР¶Рµ: 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ. РћР±С‰РёР№ РІС‹РєР»СЋС‡Р°С‚РµР»СЊ РґР»СЏ РІСЃРµС… Р»РёРјРёС‚РѕРІ. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’РљР›</text>
+        <text>Ограничивает, сколько НПС аномалии могут убить в минуту: всего, по фракции и по рангу. НПС защищён от урона аномалий, как только общее число, его фракция ЛИБО его ранг достигает своего лимита за скользящую минуту. Каждый лимит ниже: 0 = без ограничения. По умолчанию ограничено только общее число. Общий выключатель для всех лимитов. По умолчанию: ВЫКЛ</text>
     </string>
 
     <string id="ui_mcm_nda_kill_cap_global">
-        <text>Р’СЃРµРіРѕ СѓР±РёР№СЃС‚РІ/РјРёРЅ (РІСЃРµ РќРџРЎ)</text>
+        <text>Всего убийств/мин (все НПС)</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_global_desc">
-        <text>РЈРЅРёРІРµСЂСЃР°Р»СЊРЅС‹Р№ Р»РёРјРёС‚ РЅР° РѕР±С‰РµРµ С‡РёСЃР»Рѕ СѓР±РёР№СЃС‚РІ Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ РїРѕ РІСЃРµРј РќРџРЎ, РЅРµР·Р°РІРёСЃРёРјРѕ РѕС‚ С„СЂР°РєС†РёРё Рё СЂР°РЅРіР°. РљР°Рє С‚РѕР»СЊРєРѕ Р·Р° СЃРєРѕР»СЊР·СЏС‰СѓСЋ РјРёРЅСѓС‚Сѓ РѕС‚ Р°РЅРѕРјР°Р»РёР№ РїРѕРіРёР±Р°РµС‚ СЃС‚РѕР»СЊРєРѕ РќРџРЎ, РІСЃРµ РќРџРЎ РїРµСЂРµСЃС‚Р°СЋС‚ РїРѕР»СѓС‡Р°С‚СЊ СѓСЂРѕРЅ РѕС‚ Р°РЅРѕРјР°Р»РёР№, РїРѕРєР° СЃС‚Р°СЂС‹Рµ СѓР±РёР№СЃС‚РІР° РЅРµ РІС‹Р№РґСѓС‚ Р·Р° РїСЂРµРґРµР»С‹ РѕРєРЅР°. Р­С‚Рѕ РѕСЃРЅРѕРІРЅРѕР№ Р»РёРјРёС‚ РІРµСЂС…РЅРµРіРѕ СѓСЂРѕРІРЅСЏ; Р»РёРјРёС‚С‹ РїРѕ С„СЂР°РєС†РёРё Рё СЂР°РЅРіСѓ РЅРёР¶Рµ СЂР°Р±РѕС‚Р°СЋС‚ РґРѕРїРѕР»РЅРёС‚РµР»СЊРЅРѕ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: 3</text>
+        <text>Универсальный лимит на общее число убийств аномалиями в минуту по всем НПС, независимо от фракции и ранга. Как только за скользящую минуту от аномалий погибает столько НПС, все НПС перестают получать урон от аномалий, пока старые убийства не выйдут за пределы окна. Это основной лимит верхнего уровня; лимиты по фракции и рангу ниже работают дополнительно. 0 = без ограничения. По умолчанию: 3</text>
     </string>
 
     <string id="ui_mcm_nda_kill_cap_faction_header">
-        <text>РџРѕ С„СЂР°РєС†РёСЏРј</text>
+        <text>По фракциям</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_header">
-        <text>РџРѕ СЂР°РЅРіР°Рј</text>
+        <text>По рангам</text>
     </string>
 
     <string id="ui_mcm_nda_kill_cap_faction_stalker">
-        <text>РћРґРёРЅРѕС‡РєРё СѓР±/РјРёРЅ</text>
+        <text>Одиночки уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_stalker_desc">
-        <text>РњР°РєСЃ. РћРґРёРЅРѕС‡РµРє, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Одиночек, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_bandit">
-        <text>Р‘Р°РЅРґРёС‚С‹ СѓР±/РјРёРЅ</text>
+        <text>Бандиты уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_bandit_desc">
-        <text>РњР°РєСЃ. Р‘Р°РЅРґРёС‚РѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Бандитов, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_dolg">
-        <text>Р”РѕР»Рі СѓР±/РјРёРЅ</text>
+        <text>Долг уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_dolg_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ Р”РѕР»РіР°, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов Долга, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_freedom">
-        <text>РЎРІРѕР±РѕРґР° СѓР±/РјРёРЅ</text>
+        <text>Свобода уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_freedom_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ РЎРІРѕР±РѕРґС‹, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов Свободы, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_monolith">
-        <text>РњРѕРЅРѕР»РёС‚ СѓР±/РјРёРЅ</text>
+        <text>Монолит уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_monolith_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ РњРѕРЅРѕР»РёС‚Р°, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов Монолита, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_army">
-        <text>Р’РѕРµРЅРЅС‹Рµ СѓР±/РјРёРЅ</text>
+        <text>Военные уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_army_desc">
-        <text>РњР°РєСЃ. Р’РѕРµРЅРЅС‹С…, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Военных, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_ecolog">
-        <text>РЈС‡С‘РЅС‹Рµ СѓР±/РјРёРЅ</text>
+        <text>Учёные уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_ecolog_desc">
-        <text>РњР°РєСЃ. РЈС‡С‘РЅС‹С…, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Учёных, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_killer">
-        <text>РќР°С‘РјРЅРёРєРё СѓР±/РјРёРЅ</text>
+        <text>Наёмники уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_killer_desc">
-        <text>РњР°РєСЃ. РќР°С‘РјРЅРёРєРѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Наёмников, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_greh">
-        <text>Р“СЂРµС… СѓР±/РјРёРЅ</text>
+        <text>Грех уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_greh_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ Р“СЂРµС…Р°, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов Греха, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_renegade">
-        <text>Р РµРЅРµРіР°С‚С‹ СѓР±/РјРёРЅ</text>
+        <text>Ренегаты уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_renegade_desc">
-        <text>РњР°РєСЃ. Р РµРЅРµРіР°С‚РѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Ренегатов, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_isg">
-        <text>РРЎР“ СѓР±/РјРёРЅ</text>
+        <text>ИСГ уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_isg_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ РРЎР“, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов ИСГ, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_csky">
-        <text>Р§РёСЃС‚РѕРµ РќРµР±Рѕ СѓР±/РјРёРЅ</text>
+        <text>Чистое Небо уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_csky_desc">
-        <text>РњР°РєСЃ. Р±РѕР№С†РѕРІ Р§РёСЃС‚РѕРіРѕ РќРµР±Р°, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. бойцов Чистого Неба, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_zombied">
-        <text>Р—РѕРјР±Рё СѓР±/РјРёРЅ</text>
+        <text>Зомби уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_faction_zombied_desc">
-        <text>РњР°РєСЃ. Р—РѕРјР±Рё, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Зомби, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
 
     <string id="ui_mcm_nda_kill_cap_rank_novice">
-        <text>РќРѕРІРёС‡РѕРє СѓР±/РјРёРЅ</text>
+        <text>Новичок уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_novice_desc">
-        <text>РњР°РєСЃ. РќРѕРІРёС‡РєРѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Новичков, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_trainee">
-        <text>РЎС‚Р°Р¶С‘СЂ СѓР±/РјРёРЅ</text>
+        <text>Стажёр уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_trainee_desc">
-        <text>РњР°РєСЃ. РЎС‚Р°Р¶С‘СЂРѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Стажёров, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_experienced">
-        <text>РћРїС‹С‚РЅС‹Р№ СѓР±/РјРёРЅ</text>
+        <text>Опытный уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_experienced_desc">
-        <text>РњР°РєСЃ. РћРїС‹С‚РЅС‹С…, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Опытных, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_professional">
-        <text>РџСЂРѕС„Рё СѓР±/РјРёРЅ</text>
+        <text>Профи уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_professional_desc">
-        <text>РњР°РєСЃ. РџСЂРѕС„Рё, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Профи, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_veteran">
-        <text>Р’РµС‚РµСЂР°РЅ СѓР±/РјРёРЅ</text>
+        <text>Ветеран уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_veteran_desc">
-        <text>РњР°РєСЃ. Р’РµС‚РµСЂР°РЅРѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Ветеранов, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_expert">
-        <text>Р­РєСЃРїРµСЂС‚ СѓР±/РјРёРЅ</text>
+        <text>Эксперт уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_expert_desc">
-        <text>РњР°РєСЃ. Р­РєСЃРїРµСЂС‚РѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Экспертов, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_master">
-        <text>РњР°СЃС‚РµСЂ СѓР±/РјРёРЅ</text>
+        <text>Мастер уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_master_desc">
-        <text>РњР°РєСЃ. РњР°СЃС‚РµСЂРѕРІ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Мастеров, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_legend">
-        <text>Р›РµРіРµРЅРґР° СѓР±/РјРёРЅ</text>
+        <text>Легенда уб/мин</text>
     </string>
     <string id="ui_mcm_nda_kill_cap_rank_legend_desc">
-        <text>РњР°РєСЃ. Р›РµРіРµРЅРґ, СѓР±РёС‚С‹С… Р°РЅРѕРјР°Р»РёСЏРјРё РІ РјРёРЅСѓС‚Сѓ. 0 = Р±РµР· РѕРіСЂР°РЅРёС‡РµРЅРёСЏ.</text>
+        <text>Макс. Легенд, убитых аномалиями в минуту. 0 = без ограничения.</text>
     </string>
 
     <!-- ### Avoidance Settings ### -->
 
     <string id="ui_mcm_nda_pathfinding_title">
         <text>Avoidance Settings</text>
+    </string>
+    <string id="ui_mcm_nda_squad_note">
+        <text>Squad members share what they detect. Each one gets their own chance to notice an anomaly, and once one of them does, squadmates within the Squad Sharing Range avoid it too. So the more members a squad has nearby, the better its chance of detecting an anomaly. Needs Shared Squad Memory and Anomaly Memory, both on the Detection Settings page.</text>
     </string>
 
     <string id="ui_mcm_nda_npc_stuck_timeout">
@@ -494,7 +530,7 @@
         <text>Engine Avoidance (feel)</text>
     </string>
     <string id="ui_mcm_nda_engine_avoidance_desc">
-        <text>Let NPCs use the engine's native feel system (throwing bolts) to route around anomalies. This avoids ALL anomaly types, unlike script restrictions which only block types whose shape catches the navmesh (acidic/electric are not blockable). One scout per squad probes proactively, and any NPC that takes a hit also probes while it backs away. Turn OFF for maximum stability. Default: ON</text>
+        <text>Let NPCs use the engine's native feel system (throwing bolts) to route around anomalies. This also works on anomalies that pathfinding can't block because their shape covers no ground the AI can walk on. Each squad's highest-ranked member scouts ahead with bolts, and any NPC that takes a hit also probes while it backs away. Turn OFF for maximum stability. Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_clear_avoid_restrictors">
@@ -504,10 +540,10 @@
         <text>Some base-game anomaly fields are spawned as global "avoid" zones (restrictor_type 2) that the engine forces EVERY NPC to route around, regardless of damage settings. In single-corridor spots (e.g. the Cordon railway tunnel, lined with witches-galantine zones) there is no path around, so NPCs get permanently stuck at the entrance even with no damage. This clears that engine wall so NDA's own avoidance + sprint-through manages the field instead. While this is on, NDA also switches off the modded exes' own script that turns anomalies into such walls whenever a mutant is nearby. Does NOT change anomaly damage to the player. Default: ON</text>
     </string>
 
-    <!-- ### Community Exclusions ### -->
+    <!-- ### Faction Exclusions ### -->
 
     <string id="ui_mcm_nda_community_excl_title">
-        <text>Community Exclusions</text>
+        <text>Faction Exclusions</text>
     </string>
 
     <string id="ui_mcm_nda_greh_ignore_damage">
@@ -539,17 +575,17 @@
     </string>
 
     <string id="ui_mcm_nda_zombied_ignore_damage">
-        <text>Р—РѕРјР±РёСЂРѕРІР°РЅРЅС‹Рµ: РёРіРЅРѕСЂРёСЂРѕРІР°С‚СЊ СѓСЂРѕРЅ Р°РЅРѕРјР°Р»РёР№</text>
+        <text>Зомбированные: игнорировать урон аномалий</text>
     </string>
     <string id="ui_mcm_nda_zombied_ignore_damage_desc">
-        <text>Р—РѕРјР±РёСЂРѕРІР°РЅРЅС‹Рµ СЃС‚Р°Р»РєРµСЂС‹ РЅРµСѓСЏР·РІРёРјС‹ Рє СѓСЂРѕРЅСѓ РѕС‚ Р°РЅРѕРјР°Р»РёР№. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’Р«РљР›</text>
+        <text>Зомбированные сталкеры неуязвимы к урону от аномалий. По умолчанию: ВЫКЛ</text>
     </string>
 
     <string id="ui_mcm_nda_zombied_ignore_restrictions">
-        <text>Р—РѕРјР±РёСЂРѕРІР°РЅРЅС‹Рµ: РёРіРЅРѕСЂРёСЂРѕРІР°С‚СЊ РѕР±С…РѕРґ Р°РЅРѕРјР°Р»РёР№</text>
+        <text>Зомбированные: игнорировать обход аномалий</text>
     </string>
     <string id="ui_mcm_nda_zombied_ignore_restrictions_desc">
-        <text>Р—РѕРјР±РёСЂРѕРІР°РЅРЅС‹Рµ СЃС‚Р°Р»РєРµСЂС‹ РЅРµ РїРѕР»СѓС‡Р°СЋС‚ РѕРіСЂР°РЅРёС‡РµРЅРёР№ РїРѕРёСЃРєР° РїСѓС‚Рё РґР»СЏ РѕР±С…РѕРґР° Р°РЅРѕРјР°Р»РёР№: Р±РµР·РјРѕР·РіР»С‹Рµ, Р±СЂРµРґСѓС‚ РЅР°РїСЂСЏРјРёРє. РџРѕ СѓРјРѕР»С‡Р°РЅРёСЋ: Р’РљР›</text>
+        <text>Зомбированные сталкеры не получают ограничений поиска пути для обхода аномалий: безмозглые, бредут напрямик. По умолчанию: ВКЛ</text>
     </string>
 
 </string_table>

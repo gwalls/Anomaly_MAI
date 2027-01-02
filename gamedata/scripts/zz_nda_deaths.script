@@ -1,20 +1,21 @@
-local pairs = pairs
-local ipairs = ipairs
+local tostring = tostring
 local sformat = string.format
-local tinsert = table.insert
 
 local safe_call = zz_nda_core.safe_call
 local is_valid_object = zz_nda_core.is_valid_object
+local is_anomaly_object = zz_nda_core.is_anomaly_object
+local is_mod_enabled = zz_nda_core.is_mod_enabled
+local surge_paused = zz_nda_core.surge_paused
+local dbg_log = zz_nda_core.dbg_log
 local get_mcm_setting = zz_nda_core.get_mcm_setting
 local is_debug_enabled = zz_nda_core.is_debug_enabled
 
 local npc_state = zz_nda_state.npc_state
 
+local describe_contact = zz_nda_damage.describe_contact
 local record_anomaly_kill = zz_nda_kill_limit.record_anomaly_kill
 local mark_anomaly_death_spot = zz_nda_markers.mark_anomaly_death_spot
 
-
-local ANOMALY_ATTRIBUTION_TIMEOUT = 5000
 
 local FACTION_NAMES = {
     ["stalker"] = "Loner",
@@ -68,34 +69,24 @@ function report_anomaly_death(npc, anomaly_info)
     end
 end
 
-function check_anomaly_deaths(current_time)
-    local to_remove = {}
+function handle_npc_death(npc, killer)
+    if not is_mod_enabled() then return end
 
-    for npc_id, st in pairs(npc_state) do
-        local anomaly_info = st.last_anomaly
-        if anomaly_info then
-            if (current_time - anomaly_info.time) > ANOMALY_ATTRIBUTION_TIMEOUT then
-                tinsert(to_remove, npc_id)
-            else
-                local npc = level.object_by_id(npc_id)
-                if npc then
-                    local alive = safe_call(npc.alive, npc)
-                    if not alive and not anomaly_info.reported then
-                        anomaly_info.reported = true
-                        record_anomaly_kill(anomaly_info.community, anomaly_info.rank, current_time)
-                        report_anomaly_death(npc, anomaly_info)
-                        mark_anomaly_death_spot(npc, anomaly_info)
-                        tinsert(to_remove, npc_id)
-                    end
-                else
-                    tinsert(to_remove, npc_id)
-                end
-            end
-        end
-    end
+    local by_anomaly = is_anomaly_object(killer)
+    dbg_log("DEATH", "[%s] killer=[%s] anomaly=%s",
+        npc:name() or "?", killer:name() or "?", tostring(by_anomaly))
+    if not by_anomaly or surge_paused() then return end
 
-    for _, npc_id in ipairs(to_remove) do
-        local st = npc_state[npc_id]
-        if st then st.last_anomaly = nil end
-    end
+    local st = npc_state[npc:id()]
+    local contact = st and st.last_anomaly
+    if not contact or contact.name ~= killer:name() then contact = describe_contact(killer, npc) end
+
+    record_anomaly_kill(contact.community, contact.rank, time_global())
+    report_anomaly_death(npc, contact)
+    mark_anomaly_death_spot(npc, contact)
+end
+
+function on_npc_hit(npc, amount, dir, who, bone_id)
+    if bone_id ~= "from_death_callback" or not npc or not who then return end
+    safe_call(handle_npc_death, npc, who)
 end

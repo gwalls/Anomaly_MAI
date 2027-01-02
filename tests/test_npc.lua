@@ -49,6 +49,9 @@ local monolith = w:npc({ id = 17, community = "monolith" })
 local zombie = w:npc({ id = 18, community = "zombied" })
 t.eq(npc.should_add_restrictions(plain), true, "a plain stalker is routed")
 t.eq(npc.should_add_restrictions(camper), false, "a static post is not routed")
+t.eq(npc.can_evade(camper), true, "but a static post may still evade")
+t.eq(npc.can_evade(companion), false, "a companion may not evade")
+t.eq(npc.can_evade(zombie), false, "nor may an opted-out faction")
 t.eq(npc.should_add_restrictions(companion), false, "a companion is not routed")
 t.eq(npc.should_add_restrictions(story), false, "a story NPC is not routed")
 t.eq(npc.should_add_restrictions(zombie), false, "zombies are not routed by default")
@@ -59,10 +62,16 @@ t.eq(npc.should_add_restrictions(monolith), false, "monolith routing follows its
 local lead = w:npc({ id = 20 })
 local second = w:npc({ id = 21 })
 w:squad("s", { lead, second })
-t.eq(npc.is_squad_scout(lead), true, "the lowest id is the scout")
+t.eq(npc.is_squad_scout(lead), true, "the lowest id is the scout among equals")
 t.eq(npc.is_squad_scout(second), false, "a higher id is not the scout")
+second._rank = "trainee"
+t.eq(npc.is_squad_scout(second), true, "a higher rank beats a lower id")
+t.eq(npc.is_squad_scout(lead), false, "and there is only one scout")
+second._alive = false
+t.eq(npc.is_squad_scout(lead), true, "the scout role passes on when the scout dies")
+second._alive, second._rank = true, "novice"
 lead._alive = false
-t.eq(npc.is_squad_scout(second), true, "the scout role passes on when the scout dies")
+t.eq(npc.is_squad_scout(second), true, "to whoever is left")
 t.eq(npc.is_squad_scout(plain), true, "a solo stalker is its own scout")
 
 t.eq(npc.is_wounded(plain), false, "healthy is not wounded")
@@ -81,6 +90,28 @@ plain._path_done = true
 t.eq(npc.is_parked(plain), true, "path completed is parked")
 t.eq(npc.is_travelling(plain), false, "parked is not travelling")
 plain._path_done = false
+
+do
+    local storage = w.G.db.storage
+    local before = storage[plain:id()]
+    local function pose(name) storage[plain:id()] = { state_mgr = { target_state = name } } end
+    plain._target_move = MOVE.walk
+    plain._move = MOVE.stand
+    pose("guard")
+    t.eq(npc.is_parked(plain), true, "standing guard is parked, even when told to walk")
+    t.eq(npc.is_travelling(plain), false, "and not travelling")
+    pose("patrol")
+    t.eq(npc.is_parked(plain), false, "someone pinned in place on patrol is not parked")
+    pose("idle")
+    t.eq(npc.is_parked(plain), false, "nor is one whose pose says nothing about movement")
+    pose("a_pose_from_another_mod")
+    t.eq(npc.is_parked(plain), false, "or whose pose is unknown")
+    plain._move = MOVE.walk
+    pose("guard")
+    t.eq(npc.is_parked(plain), false, "or a guard who is walking")
+    storage[plain:id()] = before
+    plain._target_move = nil
+end
 plain._enemy = {}
 t.eq(npc.is_travelling(plain), false, "fighting is not travelling")
 plain._enemy = nil
@@ -109,6 +140,28 @@ plain._enemy = {}
 t.eq(npc.get_movement_state_multiplier(plain), 1.5, "combat multiplier")
 t.eq(npc.get_movement_state_name(plain), "combat", "combat name")
 plain._enemy = nil
+
+plain._rank, plain._move = "trainee", MOVE.stand
+t.eq(npc.get_running_miss_chance(plain), 78, "running odds even while standing")
+plain._enemy = {}
+t.eq(npc.get_running_miss_chance(plain), 90, "combat odds in a fight")
+plain._enemy = nil
+
+for section, want in pairs({
+    zone_mine_thermal_average = 0.7, zone_zharka_static_strong = 0.7, zone_zhar = 0.7, fireball_zone = 0.7,
+    zone_mine_gravitational_weak = 1.3, zone_mosquito_bald_strong = 1.3, zone_mine_springboard = 1.3,
+    zone_mine_steam_weak = 1.3, zone_mine_electric_average = 1.0, zone_witches_galantine = 1.0,
+    zone_mine_acidic_weak = 1.0, zone_mine_chemical_average = 1.0, zone_mine_ghost = 1.0,
+}) do
+    t.eq(npc.get_type_multiplier(section), want, "type multiplier of " .. section)
+end
+t.eq(npc.miss_for_anomaly(60, "zone_mine_thermal_weak"), 42, "fire is easier to notice")
+t.eq(npc.miss_for_anomaly(60, "zone_mine_gravitational_weak"), 78, "gravity is harder")
+t.eq(npc.miss_for_anomaly(105, "zone_mine_gravitational_weak"), 100, "never above 100%")
+t.eq(npc.miss_for_anomaly(60, nil), 60, "an unknown type uses the plain miss chance")
+w.settings.fire_miss_multiplier = 1.0
+t.eq(npc.miss_for_anomaly(60, "zone_mine_thermal_weak"), 60, "the multiplier follows its option")
+w.settings.fire_miss_multiplier = nil
 
 t.eq(npc.move_name(MOVE.stand), "stand", "move name stand")
 t.eq(npc.move_name(99), "?", "unknown move name")

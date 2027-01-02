@@ -47,7 +47,8 @@ local function run(H, opts)
         rank = "trainee", move = MOVE.run })
     fighter._enemy = {}
     fighter._inside = true
-    fighter._outfit = { section = function() return "novice_outfit" end }
+    fighter._visual = "actors\\stalker_bandit\\stalker_novice"
+    w.outfits.stalker_novice = { "novice_outfit" }
     w.params["novice_outfit|shock_protection"] = 0.4
 
     local stuck = w:npc({ id = 104, name = "stuck", pos = vec(92, 0, 3), rank = "veteran" })
@@ -81,7 +82,7 @@ local function run(H, opts)
     end
 
     local function hit(zone, npc, power)
-        local shit = { draftsman = zone, power = power }
+        local shit = { draftsman = zone, power = power, type = w.G.hit.shock }
         w:fire("npc_on_before_hit", npc, shit, 0, {})
         api("hit " .. npc:name(), string.format("%.3f", shit.power))
     end
@@ -118,7 +119,10 @@ local function run(H, opts)
             downed._inside = false
         end
         if tick == 4 then touch(g2, victim) end
-        if tick == 5 then victim._alive = false end
+        if tick == 5 then
+            victim._alive = false
+            w:fire("npc_on_hit_callback", victim, 1, vec(), g2, "from_death_callback")
+        end
         if tick >= 4 and tick <= 9 then touch(g1, parked) end
         if tick == 6 then touch(g2, story) end
         if tick == 6 then touch(g2, companion) end
@@ -183,8 +187,8 @@ local function run(H, opts)
             api("debug", main.is_debug_enabled())
             api("miss walker", main.get_rank_miss_chance(walker))
             api("miss master", main.get_rank_miss_chance(master))
-            api("dmg mult", main.get_npc_dmg_mult(fighter, e1))
-            api("dmg mult no outfit", main.get_npc_dmg_mult(walker, e1))
+            api("dmg", main.get_npc_anomaly_damage(fighter, w.G.hit.shock, 1))
+            api("dmg no outfit", main.get_npc_anomaly_damage(walker, w.G.hit.shock, 1))
             main.invalidate_anomaly_cache()
             main.rebuild_anomaly_cache_now()
             main.show_debug_anomaly_markers()

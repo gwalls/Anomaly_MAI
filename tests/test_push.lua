@@ -54,6 +54,36 @@ do
     t.eq(st.push_through_single, nil, "field mode is recorded")
     push.exit_push_through(npc, st)
     t.eq(npc._move, MOVE.run, "an NPC that was already running keeps running")
+
+    w.G.db.storage[10] = { state_mgr = { target_state = "guard" } }
+    for _, was in ipairs({ MOVE.walk, MOVE.run }) do
+        npc._move = was
+        push.enter_push_through(npc, st, "test", false)
+        push.set_squad_running(npc)
+        push.exit_push_through(npc, st)
+        t.eq(npc._move, MOVE.stand, "a guard who arrived at the post is left standing")
+    end
+    w.G.db.storage[10] = { state_mgr = { target_state = "patrol" } }
+    npc._move = MOVE.walk
+    push.enter_push_through(npc, st, "test", false)
+    push.set_squad_running(npc)
+    push.exit_push_through(npc, st)
+    t.eq(npc._move, MOVE.walk, "someone on patrol walks on")
+end
+
+do
+    local w, push, npc, st = setup()
+    w:anomaly({ id = 1, name = "zone_a", pos = vec(5, 0, 0) })
+    w:mod("cache").ensure_cache()
+    npc._restr = { "zone_a" }
+    push.enter_push_through(npc, st, "test", true)
+    t.eq(npc:in_restrictions(), "zone_a", "a short dash keeps the engine's blocks")
+    st.walked = 8
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "zone_a", "so does a field sprint by an NPC that was walking about")
+    st.walked = 0.4
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "", "one that couldn't move at all gets them lifted")
 end
 
 do
@@ -110,6 +140,18 @@ do
     t.eq(push.avoidance_stalled(npc, st, pos, 104000, 40000), true, "the clock runs again once travelling")
 
     st = {}
+    npc._move, npc._target_move = MOVE.stand, MOVE.walk
+    w.G.db.storage[10] = { state_mgr = { target_state = "guard" } }
+    stalled = false
+    for now = 0, 400000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) or stalled end
+    t.eq(stalled, false, "a guard at the post never stalls")
+    w.G.db.storage[10] = { state_mgr = { target_state = "patrol" } }
+    for now = 402000, 444000, 2000 do stalled = push.avoidance_stalled(npc, st, pos, now, 40000) end
+    t.eq(stalled, true, "one pinned on patrol still does")
+    npc._move, npc._target_move = MOVE.walk, nil
+    w.G.db.storage[10] = nil
+
+    st = {}
     local x = 0
     for now = 0, 78000, 2000 do
         x = (x == 0) and 9 or 0
@@ -157,6 +199,112 @@ do
     push.stuck_since(st, "a", "t", vec(4, 0, 0), 2000)
     push.stuck_since(st, "a", "t", vec(0, 0, 0), 4000)
     t.eq(st.walked, 8, "distance is tracked while sprinting too")
+end
+
+do
+    local w, push, npc, st = setup()
+    w:actor(vec(100, 0, 0))
+    local pos = vec(0, 0, 0)
+    push.track_motion(st, pos, w.now)
+    push.count_motion(npc)
+    for _ = 1, 4 do w:advance(500); push.count_motion(npc) end
+    push.track_motion(st, pos, w.now)
+    t.eq(st.motion, 400, "a distant NPC is given a tenth of a second per update")
+    t.eq(st.pace, 0.2, "a fifth of its normal pace")
+    for _ = 1, 40 do w:advance(50); push.count_motion(npc) end
+    push.track_motion(st, pos, w.now)
+    t.eq(st.pace, 1, "frequent updates are full pace")
+    w:advance(2000)
+    push.track_motion(st, vec(90, 0, 0), w.now)
+    t.eq(st.pace, 1, "so is being near the player")
+    w:advance(2000)
+    push.track_motion(st, pos, w.now)
+    t.eq(st.pace, 0, "no updates is no motion")
+    push.count_motion(w:npc({ id = 12, name = "unknown" }))
+    t.eq(w:mod("state").npc_state[12], nil, "an NPC the mod isn't tracking is skipped")
+end
+
+do
+    local w, push, npc = setup()
+    w:actor(vec(200, 0, 0))
+    local function run(pace, speed, seconds, parked_until)
+        local st, stalled = {}, false
+        for now = 0, seconds * 1000, 2000 do
+            local pos = vec(speed(now), 0, 0)
+            st.update_motion = 2000 * pace
+            push.track_motion(st, pos, now)
+            npc._target_move = now < (parked_until or 0) and MOVE.stand or nil
+            stalled = push.avoidance_stalled(npc, st, pos, now, 40000) or stalled
+        end
+        return stalled, st
+    end
+    local function walk(v) return function(now) return now / 1000 * v end end
+    t.eq(run(0.16, walk(0.2), 300), false, "a slowed walk is progress")
+    t.eq(run(1, walk(0.1), 300), true, "the same crawl at full pace is not")
+    t.eq(run(0.03, walk(0.036), 300), false, "nor is the slowest walk seen in game stuck")
+    t.eq(run(0.16, walk(0), 44), true, "a distant NPC that doesn't move is stuck")
+    t.eq(run(0, walk(0), 44), true, "even with hardly any updates")
+    t.eq(run(0.16, function(now) return now % 4000 == 0 and 1.5 or 0 end, 90), true, "and so is one pacing on the spot")
+    t.eq(run(0.16, walk(0), 100, 62000), false, "time spent parked still does not count")
+    t.eq(run(0.16, walk(0), 106, 62000), true, "and the clock runs again afterwards")
+end
+
+do
+    local w, push, npc, st = setup()
+    w:anomaly({ id = 1, name = "zone_a", pos = vec(5, 0, 0) })
+    w:mod("cache").ensure_cache()
+    npc._restr = { "zone_a" }
+    st.walked, st.needed = 0.4, 1.3
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "zone_a", "a slowed NPC that did walk is not pinned")
+    st.walked = 0.05
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "", "one that didn't is")
+end
+
+do
+    local w, push, npc = setup()
+    local st = {}
+    t.eq(push.reached_waypoint(npc, st), false, "an NPC with no storage has no waypoint")
+    local mgr = {}
+    w.G.db.storage[10] = { active_scheme = "walker", move_mgr = mgr }
+    t.eq(push.reached_waypoint(npc, st), false, "nothing reached before the first waypoint")
+    mgr.last_index = 0
+    t.eq(push.reached_waypoint(npc, st), true, "arriving at a waypoint counts")
+    t.eq(push.reached_waypoint(npc, st), false, "but only once")
+    mgr.last_index = 1
+    t.eq(push.reached_waypoint(npc, st), true, "the next waypoint counts again")
+    mgr.last_index = nil
+    t.eq(push.reached_waypoint(npc, st), false, "a new path is not an arrival")
+    mgr.last_index = 1
+    t.eq(push.reached_waypoint(npc, st), true, "the same index on a new path is")
+end
+
+do
+    local w, push, npc = setup()
+    local st, stalled = {}, false
+    for now = 0, 200000, 2000 do
+        stalled = stalled or push.avoidance_stalled(npc, st, vec(0, 0, 0), now, 40000, now % 10000 == 0)
+    end
+    t.eq(stalled, false, "arriving at waypoints holds off both clocks")
+    t.eq(push.avoidance_stalled(npc, st, vec(0, 0, 0), 242000, 40000, false), true, "and they run again once it stops arriving")
+end
+
+do
+    local w, push, npc, st = setup()
+    local beh = { path_index = 1 }
+    w.G.db.storage[10] = { active_scheme = "beh", beh = beh, move_mgr = { last_index = 7 } }
+    push.reached_waypoint(npc, st)
+    t.eq(push.reached_waypoint(npc, st), false, "a beh NPC on its way has not arrived")
+    beh.am_i_reached = true
+    t.eq(push.reached_waypoint(npc, st), true, "a beh NPC arrives at its post")
+    t.eq(push.reached_waypoint(npc, st), false, "once")
+    beh.am_i_reached = nil
+    t.eq(push.reached_waypoint(npc, st), false, "leaving is not arriving")
+    beh.am_i_reached = true
+    t.eq(push.reached_waypoint(npc, st), true, "coming back to the same post is")
+    beh.path_index, beh.am_i_reached = 2, nil
+    t.eq(push.reached_waypoint(npc, st), true, "so is moving on to the next post between two checks")
 end
 
 t.done()

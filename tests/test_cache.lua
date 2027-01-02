@@ -59,6 +59,10 @@ do
     local w, cache = world()
     t.eq(cache.is_always_skip_anomaly("esc_zone_burning_fuzz_0000"), true, "burning fuzz is ignored")
     t.eq(cache.is_always_skip_anomaly("zone_mine_electric_weak_02"), false, "a mine is not ignored")
+    for _, name in ipairs({ "zone_mine_net44802", "zone_mine_cdf1", "zone_mine_sloth1" }) do
+        t.eq(cache.is_always_skip_anomaly(name), false, name .. " is not ignored")
+    end
+    t.eq(cache.is_always_skip_anomaly("zone_mine_ghost2797"), true, "a ghost is not routed around")
     t.eq(cache.is_always_skip_anomaly(nil), true, "a zone with no name is skipped")
     local legacy = w.G.zz_nda_anomalies_settings.nda_legacy_ignore_anom[1]
     t.eq(cache.is_always_skip_anomaly(legacy), true, "legacy entries are ignored by default")
@@ -128,6 +132,30 @@ do
     cache.ensure_cache()
     w:advance(600)
     t.eq(w:count("Refreshed 2 anomaly markers"), 1, "a rebuild refreshes the debug markers when they are shown")
+end
+
+do
+    local w = H.new({ settings = { debug_mode = true } })
+    w:mod("core").update_mcm_cache()
+    local cache = w:mod("cache")
+    local still = w:anomaly({ id = 1, name = "zone_still", pos = H.vec(0, 0, 0) })
+    local rover = w:anomaly({ id = 2, name = "zone_rover", pos = H.vec(50, 0, 0) })
+    local jumper = w:anomaly({ id = 3, name = "zone_jumper", pos = H.vec(90, 0, 0) })
+    for i = 1, 3 do
+        rover._pos = H.vec(50 + i, 0, 0)
+        jumper._pos = H.vec(90 + i * 40, 0, 0)
+        cache.rebuild_anomaly_cache()
+    end
+    t.eq(cache.is_moving_anomaly("zone_rover", "zone_x"), true, "a zone seen travelling is moving")
+    t.eq(w:count("zone_rover%] is a moving anomaly"), 1, "and is logged once")
+    t.eq(cache.is_moving_anomaly("zone_still", "zone_x"), false, "a zone that stays put is not")
+    t.eq(cache.is_moving_anomaly("zone_jumper", "zone_x"), false, "nor is one that was moved elsewhere")
+    for _, section in ipairs({ "zone_mine_ghost", "zone_mine_sphere", "zone_mine_point", "zone_mine_umbra", "fireball_zone" }) do
+        t.eq(cache.is_moving_anomaly("new", section), true, section .. " is known to move")
+    end
+    w.level_name = "l02_garbage"
+    cache.rebuild_anomaly_cache()
+    t.eq(cache.is_moving_anomaly("zone_rover", "zone_x"), false, "a new level starts over")
 end
 
 t.done()

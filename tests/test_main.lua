@@ -19,7 +19,7 @@ end
 do
     local w, main = setup()
     for _, name in ipairs({ "on_option_change", "npc_on_net_destroy", "npc_on_net_spawn",
-        "anomaly_on_before_activate", "npc_on_before_hit", "actor_on_interaction", "on_game_load",
+        "anomaly_on_before_activate", "npc_on_before_hit", "npc_on_hit_callback", "npc_on_update", "actor_on_interaction", "on_game_load",
         "actor_on_first_update", "on_level_changing" }) do
         t.eq(w.callbacks[name] and #w.callbacks[name], 1, "registers " .. name)
     end
@@ -28,7 +28,7 @@ do
     t.ok(main.is_debug_enabled == w:mod("core").is_debug_enabled, "is_debug_enabled is still on main")
     t.ok(main.surge_started == w:mod("core").surge_started, "surge_started is still on main")
     t.ok(main.get_rank_miss_chance == w:mod("npc").get_rank_miss_chance, "get_rank_miss_chance is still on main")
-    t.ok(main.get_npc_dmg_mult == w:mod("damage").get_npc_dmg_mult, "get_npc_dmg_mult is still on main")
+    t.ok(main.get_npc_anomaly_damage == w:mod("damage").get_npc_anomaly_damage, "get_npc_anomaly_damage is on main")
     t.ok(main.is_position_in_anomaly == w:mod("cache").is_position_in_anomaly, "is_position_in_anomaly is still on main")
     t.ok(main.show_debug_anomaly_markers == w:mod("markers").show_debug_anomaly_markers, "marker functions are still on main")
 end
@@ -118,6 +118,10 @@ do
     w.settings.restrictions_ignore_radius = true
     w:advance(2000)
     t.eq(far:in_restrictions(), "zone_far", "routing can ignore the bubble")
+    w:advance(100000)
+    t.eq(w:count("far add_restrictions"), 1, "avoidance outside the bubble is not rebuilt every tick")
+    t.eq(w:count("%[far%] sprinting through"), 1, "a stuck stalker outside the bubble runs through")
+    t.eq(far._damage, false, "and still takes no damage")
 end
 
 do
@@ -141,6 +145,30 @@ do
     main.rebuild_anomaly_cache_now()
     w:fire("actor_on_interaction", "other", nil, "emission_end")
     t.eq(w:mod("cache").is_cache_valid(), true, "other interactions do not")
+end
+
+do
+    local w, main, npc = setup()
+    w:npc({ id = 11, name = "other", pos = vec(50, 0, 0), rank = "master" })
+    w:fire("on_game_load")
+    w:advance(2000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=2"), 1, "the first tick logs how many stalkers are around")
+    w:advance(56000)
+    t.eq(w:count("%[POPULATION%]"), 1, "and stays quiet for a minute")
+    w.G.db.OnlineStalkers[11] = nil
+    w:npc({ id = 12, name = "third", pos = vec(50, 0, 0), rank = "master" })
+    w:npc({ id = 13, name = "corpse", pos = vec(50, 0, 0), rank = "master" }).alive = function() return false end
+    w:advance(4000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=3"), 1, "stalkers who left still count as seen, corpses don't")
+    w:clear_log()
+    w:fire("on_game_load")
+    w:advance(2000)
+    t.eq(w:count("%[POPULATION%] stalkers=2 seen=2"), 1, "a load starts the count again")
+    w.settings.debug_mode = false
+    w:fire("on_option_change")
+    w:clear_log()
+    w:advance(120000)
+    t.eq(w:count("%[POPULATION%]"), 0, "nothing is logged with debug mode off")
 end
 
 do

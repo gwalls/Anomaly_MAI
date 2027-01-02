@@ -1,20 +1,24 @@
 local ipairs = ipairs
-local sf = string.find
+local mmin = math.min
 local mmax = math.max
 
 local safe_call = zz_nda_core.safe_call
 local is_valid_object = zz_nda_core.is_valid_object
 local is_valid_stalker = zz_nda_core.is_valid_stalker
+local is_anomaly_object = zz_nda_core.is_anomaly_object
 local get_position_copy = zz_nda_core.get_position_copy
 local get_mcm_setting = zz_nda_core.get_mcm_setting
 local is_mod_enabled = zz_nda_core.is_mod_enabled
 local surge_paused = zz_nda_core.surge_paused
+local is_debug_enabled = zz_nda_core.is_debug_enabled
 local dbg_log = zz_nda_core.dbg_log
 local dbg_verbose = zz_nda_core.dbg_verbose
 
 local npc_state = zz_nda_state.npc_state
 
 local is_always_skip_anomaly = zz_nda_cache.is_always_skip_anomaly
+local is_moving_anomaly = zz_nda_cache.is_moving_anomaly
+local start_flee = zz_nda_flee.start_flee
 local kill_cap_reached = zz_nda_kill_limit.kill_cap_reached
 
 local is_ignore_npc = zz_nda_npc.is_ignore_npc
@@ -24,7 +28,13 @@ local get_npc_community = zz_nda_npc.get_npc_community
 local is_safe_immune_state = zz_nda_npc.is_safe_immune_state
 local get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
 local get_movement_state_name = zz_nda_npc.get_movement_state_name
+local engine_action_name = zz_nda_npc.engine_action_name
 local health_text = zz_nda_npc.health_text
+local is_wounded = zz_nda_npc.is_wounded
+
+local TOUCH_GAP_MS = 300
+local CRY_MIN_POWER = 0.05
+local CRY_GAP_MS = 3000
 
 
 -- [ Damage Rules ]--
@@ -80,7 +90,7 @@ function should_enable_anomaly_damage(npc)
     -- Out of combat they still detect/avoid normally but never get chipped by zones they
     -- calmly pass near. Broader than walking_immunity (covers running out-of-combat too).
     --
-    -- NOTE: when this is ON (default) it fully subsumes walking_immunity, standing_immunity,
+    -- NOTE: when this is ON it fully subsumes walking_immunity, standing_immunity,
     -- safe_grace_period, and the standing/walking/running and rank miss multipliers below:
     -- every out-of-combat NPC returns here, and in-combat NPCs skip those blocks (they all
     -- require no enemy). Those finer-grained features only take effect when this is OFF.
@@ -137,6 +147,28 @@ end
 
 -- [ Anomaly Before Activate ]--
 
+function describe_contact(zone, npc)
+    return {
+        id = safe_call(zone.id, zone),
+        name = safe_call(zone.name, zone) or "unknown",
+        section = safe_call(zone.section, zone) or "unknown",
+        state = get_movement_state_name(npc),
+        rank = ranks and ranks.get_obj_rank_name and safe_call(ranks.get_obj_rank_name, npc) or "unknown",
+        community = get_npc_community(npc) or "unknown",
+        level = level.name(),
+        pos = get_position_copy(npc)
+    }
+end
+
+local function count_entry(npc, st)
+    local now = time_global()
+    if (not st.touched_at or now - st.touched_at > TOUCH_GAP_MS)
+       and not tostring(safe_call(engine_action_name, npc)):find("^anomaly") then
+        st.entries = (st.entries or 0) + 1
+    end
+    st.touched_at = now
+end
+
 function on_anomaly_before_activate(zone, obj, flags)
     if not is_mod_enabled() then return end
     if not obj then return end
@@ -169,123 +201,142 @@ function on_anomaly_before_activate(zone, obj, flags)
         return
     end
     
-    local zone_name = safe_call(zone.name, zone) or "unknown"
-    local zone_section = safe_call(zone.section, zone) or "unknown"
-    local rank = "unknown"
-    if ranks and ranks.get_obj_rank_name then
-        rank = safe_call(ranks.get_obj_rank_name, obj) or "unknown"
-    end
-    local state = get_movement_state_name(obj)
-    local community = get_npc_community(obj) or "unknown"
-    
-    local ignored = is_always_skip_anomaly(zone_name)
+    local contact = describe_contact(zone, obj)
+    local ignored = is_always_skip_anomaly(contact.name)
+    local moving = is_moving_anomaly(contact.name, contact.section)
 
     dbg_log("DAMAGE", "[%s] (%s %s) walked into [%s] hp=%s%s",
-        obj:name() or "?", rank, state, zone_name, health_text(obj),
-        ignored and " (ignored type, no avoidance)" or "")
+        obj:name() or "?", contact.rank, contact.state, contact.name, health_text(obj),
+        moving and " (moving)" or ignored and " (ignored type, no avoidance)" or "")
+    if moving and start_flee(obj, zone) then return end
+    if ignored then return end
 
     local st = npc_state[obj_id]
     if not st then st = {}; npc_state[obj_id] = st end
-    if ignored then
-        if st.took_damage then return end
-    else
-        st.took_damage = true
+    st.took_damage = true
+    contact.moving = moving
+    st.last_anomaly = contact
+    st.known_anomalies = st.known_anomalies or {}
+    local mem = st.known_anomalies[contact.name]
+    if not (mem and mem.detected) then
+        dbg_log("LEARN", "[%s] now knows [%s] from walking into it", obj:name() or "?", contact.name)
     end
-    st.last_anomaly = {
-        name = zone_name,
-        section = zone_section,
-        time = time_global(),
-        state = state,
-        rank = rank,
-        community = community,
-        level = level.name(),          -- internal level id where contact happened
-        pos = get_position_copy(obj)   -- victim position at moment of contact
-    }
+    st.known_anomalies[contact.name] = { last_seen = time_global(), detected = true }
+    if is_debug_enabled() then count_entry(obj, st) end
 end
 
 
 -- [ NPC Before Hit (Armor) ]--
 
-local ANOMALY_PROTECTION_PATTERNS = {
-    { pattern = "electra",      protection = "shock_protection" },
-    { pattern = "electric",     protection = "shock_protection" },
-    { pattern = "tesla",        protection = "shock_protection" },
-    { pattern = "static",       protection = "shock_protection" },
-    { pattern = "burner",       protection = "burn_protection" },
-    { pattern = "thermal",      protection = "burn_protection" },
-    { pattern = "fire",         protection = "burn_protection" },
-    { pattern = "inferno",      protection = "burn_protection" },
-    { pattern = "zharka",       protection = "burn_protection" },
-    { pattern = "acidic",       protection = "chemical_burn_protection" },
-    { pattern = "chemical",     protection = "chemical_burn_protection" },
-    { pattern = "gas",          protection = "chemical_burn_protection" },
-    { pattern = "fruit_punch",  protection = "chemical_burn_protection" },
-    { pattern = "gravitational", protection = "strike_protection" },
-    { pattern = "springboard",   protection = "strike_protection" },
-    { pattern = "vortex",        protection = "strike_protection" },
-    { pattern = "whirligig",     protection = "strike_protection" },
-    { pattern = "galantine",     protection = "strike_protection" },
-    { pattern = "tramplin",      protection = "strike_protection" },
-    { pattern = "radioactive",  protection = "radiation_protection" },
-    { pattern = "radiation",    protection = "radiation_protection" },
-    { pattern = "psy",          protection = "telepatic_protection" },
-    { pattern = "brain",        protection = "telepatic_protection" },
-    { pattern = "telepatic",    protection = "telepatic_protection" },
+-- A stalker takes what the player would take from the same hit in the same outfit and helmet.
+-- GAMMA's grok_actor_damage_balancer replaces the engine's rules for the player, so its own
+-- numbers are used when it is there. Otherwise this repeats the engine: HitThroughArmor
+-- subtracts protection * scale, then the hit is multiplied by the difficulty's immunity.
+local HIT_KINDS = {
+    [hit.burn]          = { name = "burn",          scale = 0.1 },
+    [hit.light_burn]    = { name = "burn",          scale = 0.1 },
+    [hit.shock]         = { name = "shock",         scale = 0.1 },
+    [hit.chemical_burn] = { name = "chemical_burn", scale = 0.1 },
+    [hit.telepatic]     = { name = "telepatic",     scale = 0.1 },
+    [hit.strike]        = { name = "strike",        scale = 1.0 },
 }
 
-local anomaly_protection_cache = {}
+local OUTFIT_SLOT = 7
+local HELMET_SLOT = 12
 
-function get_anomaly_protection_type(anomaly_section)
-    if not anomaly_section then return nil end
-    
-    local cached = anomaly_protection_cache[anomaly_section]
-    if cached ~= nil then
-        return cached ~= false and cached or nil
-    end
-    
-    local section_lower = anomaly_section:lower()
-    for _, mapping in ipairs(ANOMALY_PROTECTION_PATTERNS) do
-        if sf(section_lower, mapping.pattern) then
-            anomaly_protection_cache[anomaly_section] = mapping.protection
-            return mapping.protection
+-- limiter and difficulty_multiplier in grok_actor_damage_balancer
+local GAMMA_MAX_PROTECTION = 0.65
+local GAMMA_DIFFICULTY = { 0.65, 0.8, 1.0, 1.2 }
+local ENGINE_DIFFICULTY = { [0] = "gd_novice", "gd_stalker", "gd_veteran", "gd_master" }
+
+-- Stands in for the artefacts and drugs the player has and a stalker does not. Well below what
+-- one artefact gives (about 0.15-0.30), because it covers every damage type.
+local RANK_PROTECTION = {
+    novice = 0, trainee = 0, experienced = 0.03, professional = 0.06,
+    veteran = 0.10, expert = 0.14, master = 0.17, legend = 0.20,
+}
+
+local NO_ARMOR = {}
+local visual_armor_cache = {}
+local gamma_protection_cache = {}
+
+-- A living stalker carries no outfit item: death_manager creates it on the corpse, picked by
+-- the stalker's visual. The same table tells what the stalker is wearing now.
+function get_npc_armor(npc)
+    local visual = safe_call(npc.get_visual_name, npc)
+    if not visual then return NO_ARMOR end
+
+    local armor = visual_armor_cache[visual]
+    if not armor then
+        armor = {}
+        local name = visual:match("^[^\\]*\\[^\\]*\\([^\\]+)")
+        local sections = name and death_manager and safe_call(death_manager.get_outfit_by_visual, name)
+        for _, section in ipairs(sections or {}) do
+            if ini_sys:section_exist(section) then
+                local slot = SYS_GetParam(0, section, "kind") == "o_helmet" and "helmet" or "outfit"
+                armor[slot] = armor[slot] or section
+            end
         end
+        visual_armor_cache[visual] = armor
     end
-    
-    anomaly_protection_cache[anomaly_section] = false
-    return nil
+    return armor
 end
 
-function get_npc_outfit_protection(npc, protection_type)
-    if not is_valid_object(npc) or not protection_type then return 0 end
-    
-    local outfit = safe_call(npc.item_in_slot, npc, 7)
-    if not outfit then return 0 end
-    
-    local outfit_section = safe_call(outfit.section, outfit)
-    if not outfit_section then return 0 end
-    
-    local protection = SYS_GetParam(2, outfit_section, protection_type, 0)
-    return protection or 0
+local function gamma_protection(balancer, section, hit_type)
+    if not section then return 0 end
+    local key = section .. "|" .. hit_type
+    if not gamma_protection_cache[key] then
+        gamma_protection_cache[key] = (safe_call(balancer.get_outfit_value, nil, section, hit_type) or 0) / 100
+    end
+    return gamma_protection_cache[key]
 end
 
-function get_npc_dmg_mult(npc, anomaly)
-    if not is_valid_object(npc) then return 1.0 end
-    if not get_mcm_setting("enable_armor_damage_mult", true) then return 1.0 end
-    if not anomaly then return 1.0 end
-    
-    local anomaly_section = safe_call(anomaly.section, anomaly)
-    if not anomaly_section then return 1.0 end
-    
-    local protection_type = get_anomaly_protection_type(anomaly_section)
-    if not protection_type then return 1.0 end
-    
-    local protection = get_npc_outfit_protection(npc, protection_type)
-    local damage_mult = mmax(0, 1.0 - protection)
-    
-    dbg_verbose("ARMOR", "[%s] -> %s -> prot %.2f -> mult %.2f",
-        anomaly_section, protection_type, protection, damage_mult)
-    
-    return damage_mult
+local function engine_protection(section, kind)
+    if not section then return 0 end
+    return (SYS_GetParam(2, section, kind.name .. "_protection", 0) or 0) * kind.scale
+end
+
+function get_npc_anomaly_damage(npc, hit_type, power)
+    local kind = HIT_KINDS[hit_type]
+    if not kind or not is_valid_object(npc) then return power end
+
+    -- The engine applies armor that is really worn.
+    local worn = safe_call(npc.item_in_slot, npc, OUTFIT_SLOT) or safe_call(npc.item_in_slot, npc, HELMET_SLOT)
+    local armor = worn and NO_ARMOR or get_npc_armor(npc)
+
+    local rank = ranks and safe_call(ranks.get_obj_rank_name, npc) or "novice"
+    local bonus = RANK_PROTECTION[rank] or 0
+
+    local result
+    local balancer = grok_actor_damage_balancer
+    if balancer and balancer.get_outfit_value then
+        local protection = gamma_protection(balancer, armor.outfit, hit_type)
+                         + gamma_protection(balancer, armor.helmet, hit_type) + bonus
+        result = power * (1 - mmin(protection, GAMMA_MAX_PROTECTION))
+               * (GAMMA_DIFFICULTY[balancer.game_num] or 1)
+    else
+        local protection = engine_protection(armor.outfit, kind) + engine_protection(armor.helmet, kind)
+        local difficulty = ENGINE_DIFFICULTY[level.get_game_difficulty()] or "gd_stalker"
+        result = mmax(0, power - protection) * (1 - bonus)
+               * (SYS_GetParam(2, "actor_immunities_" .. difficulty, kind.name .. "_immunity", 1) or 1)
+    end
+
+    dbg_log("ARMOR", "[%s] (%s) in [%s + %s] took a %s hit of %.2f as %.2f", npc:name() or "?", rank,
+        worn and "worn armor" or armor.outfit or "no outfit", armor.helmet or "no helmet",
+        kind.name, power, result)
+    return result
+end
+
+local function cry_out(npc, hit_type, power)
+    if not HIT_KINDS[hit_type] or power < CRY_MIN_POWER or is_wounded(npc) then return end
+
+    local id, now = npc:id(), time_global()
+    local st = npc_state[id]
+    if not st then st = {}; npc_state[id] = st end
+    if st.cried_at and now - st.cried_at < CRY_GAP_MS then return end
+    st.cried_at = now
+    npc:play_sound(stalker_ids.sound_injuring)
+    dbg_log("DAMAGE", "[%s] cries out", npc:name() or "?")
 end
 
 function on_npc_before_hit(npc, shit, bone_id, flags)
@@ -299,22 +350,15 @@ function on_npc_before_hit(npc, shit, bone_id, flags)
     if not is_stalker then return end
     
     local who = shit.draftsman
-    if not who then return end
-    
-    local is_anomaly = false
-    if who.is_anomaly then
-        is_anomaly = safe_call(who.is_anomaly, who)
-    end
-    if not is_anomaly then return end
+    if not is_anomaly_object(who) then return end
     
     if get_mcm_setting("enable_armor_damage_mult", true) then
-        local mult = get_npc_dmg_mult(npc, who)
-        if mult < 1.0 then
-            shit.power = shit.power * mult
-        end
+        shit.power = get_npc_anomaly_damage(npc, shit.type, shit.power)
     end
+    safe_call(cry_out, npc, shit.type, shit.power)
 end
 
 function reset_protection_cache()
-    anomaly_protection_cache = {}
+    visual_armor_cache = {}
+    gamma_protection_cache = {}
 end

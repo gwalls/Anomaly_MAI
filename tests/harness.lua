@@ -17,6 +17,7 @@ end
 
 local Vec = {}
 Vec.__index = Vec
+Vec.__eq = function() error("No such operator [__eq] defined in class [vector]", 2) end
 
 function Vec:set(x, y, z)
     if type(x) == "table" then
@@ -36,13 +37,16 @@ function H.vec(x, y, z)
     return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, Vec)
 end
 
-local MOVE = { stand = 0, walk = 1, run = 2 }
+local MOVE = { stand = 0, walk = 1, run = 2, standing = 3, crouch = 4 }
+local ANIM = { danger = 0, free = 1, panic = 2 }
 H.move = MOVE
+H.anim = ANIM
 
 local IDS = {
     action_alife_planner = 2, action_combat_planner = 3, action_danger_planner = 4,
     action_gather_items = 5, action_death_planner = 6, action_anomaly_planner = 7,
-    detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40,
+    detect_anomaly = 11, get_out_of_anomaly = 12, action_script = 92, property_anomaly = 40, property_alive = 41,
+    property_enemy = 42, property_danger = 43, sound_injuring = 2,
 }
 H.ids = IDS
 
@@ -139,8 +143,21 @@ function Npc:has_info(info) return self._info[info] == true end
 function Npc:in_restrictions() return table.concat(self._restr, ",") end
 function Npc:accessible() return self._accessible ~= false end
 function Npc:inside_anomaly() return self._inside == true end
-function Npc:item_in_slot() return self._outfit end
+function Npc:item_in_slot(slot) return self._worn and self._worn[slot] end
+function Npc:play_sound(sound) self._sounds = self._sounds or {}; table.insert(self._sounds, sound) end
+function Npc:get_visual_name() return self._visual or "actors\\stalker_test\\stalker_test" end
 function Npc:level_vertex_id() return self._vertex or 1 end
+function Npc:direction() return self._dir or H.vec(1, 0, 0) end
+function Npc:mental_state() return self._mental or 0 end
+function Npc:set_mental_state(m) self._mental = m end
+function Npc:set_body_state(b) self._body = b end
+function Npc:set_desired_position() end
+function Npc:set_desired_direction() end
+function Npc:clear_animations() end
+function Npc:is_body_turning() return self._turning == true end
+function Npc:path_type() return self._path_type or 0 end
+function Npc:set_path_type(v) self._path_type = v end
+function Npc:set_dest_level_vertex_id(vid) self._dest = vid end
 
 function Npc:add_restrictions(out, inn)
     self._w:record("%s add_restrictions(%s)", self._name, tostring(inn))
@@ -210,6 +227,7 @@ function World:npc(o)
         for _, info in ipairs(o.info) do n._info[info] = true end
     end
     self.objects[o.id] = n
+    self.server[o.id] = self.server[o.id] or { name = function() return n._name end }
     self.G.db.OnlineStalkers[o.id] = n
     if o.scheme then self.G.db.storage[o.id] = { active_scheme = o.scheme } end
     return n
@@ -302,6 +320,7 @@ function H.new(opts)
     G.time_global = function() return w.now end
     G.vector = function() return H.vec() end
     G.move = MOVE
+    G.anim = ANIM
     G.stalker_ids = IDS
     G.cast_planner = function(a) return a end
     G.world_property = function(id, value) return { id = id, value = value } end
@@ -324,9 +343,50 @@ function H.new(opts)
         end,
     }
 
+    w.vertices = { H.vec() }
+    G.level.vertex_position = function(vid) return w.vertices[vid] end
+    G.level.vertex_in_direction = function(vid, dir, dist)
+        local from = w.vertices[vid]
+        w.vertices[#w.vertices + 1] = H.vec(from.x + dir.x * dist, from.y, from.z + dir.z * dist)
+        return #w.vertices
+    end
+
+    G.property_evaluator, G.action_base = {}, {
+        initialize = function() end, execute = function() end, finalize = function() end,
+    }
+    G.property_evaluator_const = function(value) return { const = value } end
+    G.super = function() end
+    G.class = function(name)
+        local cls = {}
+        cls.__index = cls
+        setmetatable(cls, { __call = function(_, ...)
+            local obj = setmetatable({ pre = {}, eff = {} }, cls)
+            obj:__init(...)
+            return obj
+        end })
+        function cls:add_precondition(p) self.pre[p.id] = p.value end
+        function cls:add_effect(p) self.eff[p.id] = p.value end
+        rawset(G, name, cls)
+        return function() end
+    end
+    G.game_object = { level_path = 1 }
+    G.state_mgr = { set_state = function(npc, state) npc._state = state end }
+    G.state_mgr_weapon = { weapon_locked = function(npc) return npc._weapon_locked == true end }
+    G.state_lib = { states = {
+        idle = {}, guard = { movement = MOVE.stand }, patrol = { movement = MOVE.walk }, rush = { movement = MOVE.run },
+    } }
+    G.modules = { stype_stalker = 0 }
+    G.schemes = {}
+    G.LoadScheme = function(file, scheme) G.schemes[scheme] = file end
+
     G.db = { actor = nil, OnlineStalkers = {}, storage = {} }
     G.bind_anomaly_field = { fields_by_names = {} }
     G.alife_object = function(id) return w.server[id] end
+    G.alife = function()
+        return { remove_in_restriction = function(_, se_obj, id)
+            w:record("%s server remove_in_restriction(%s)", se_obj:name(), tostring(id))
+        end }
+    end
 
     G.IsStalker = function(o) return o ~= nil and o._stalker == true end
     G.IsTrader = function(o) return o ~= nil and o._trader == true end
@@ -339,6 +399,14 @@ function H.new(opts)
         if v == nil then return default end
         return v
     end
+    w.outfits, w.sections, w.difficulty = {}, {}, 1
+    G.hit = { burn = 0, shock = 1, chemical_burn = 2, radiation = 3, telepatic = 4, strike = 5, light_burn = 11 }
+    G.ini_sys = { section_exist = function(_, section) return w.sections[section] ~= false end }
+    G.level.get_game_difficulty = function() return w.difficulty end
+    G.death_manager = { get_outfit_by_visual = function(visual)
+        assert(type(visual) == "string", "get_outfit_by_visual needs a string")
+        return w.outfits[visual]
+    end }
     G.exec_console_cmd = function(cmd) w:record("exec_console_cmd(%s)", tostring(cmd)) end
 
     G.surge_manager = {
@@ -425,7 +493,7 @@ function H.suite(name)
     end
 
     function t.eq(got, want, label)
-        note(got == want, label, sformat("got %s, want %s", tostring(got), tostring(want)))
+        note(rawequal(got, want), label, sformat("got %s, want %s", tostring(got), tostring(want)))
     end
 
     function t.done()

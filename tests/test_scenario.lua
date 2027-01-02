@@ -25,7 +25,7 @@ local expected = {
     { "%[NDA%]%[DEATH%] victim %(professional Duty%) killed by zone_mine_gravitational_strong_03", "an anomaly death is reported" },
     { "API touch zone_mine_gravitational_strong_03 story %-> false", "a story NPC is protected" },
     { "API touch zone_mine_electric_weak_02 monolith %-> false", "monolith is protected by default" },
-    { "API hit fighter %-> 0.300", "armor scales anomaly damage" },
+    { "API hit fighter %-> 0.460", "armor reduces anomaly damage" },
     { "NDA disabled %- reset anomaly flags", "switching the mod off resets stalkers" },
     { "Showing %d+ anomaly markers", "debug markers can be shown" },
 }

@@ -101,7 +101,7 @@ function is_static_post_npc(npc)
     return STATIC_POST_SCHEMES[st.active_scheme] == true
 end
 
-function should_add_restrictions(npc)
+function can_evade(npc)
     if not is_valid_stalker(npc) then return false end
 
     local community = get_npc_community(npc)
@@ -134,22 +134,39 @@ function should_add_restrictions(npc)
     if is_ignore_npc(npc) then return false end
     if is_companion_npc(npc) then return false end
     if is_task_target_npc(npc) then return false end
-    if is_static_post_npc(npc) then return false end
 
     return true
 end
 
--- True if `npc` is its squad's scout: the lowest-id alive online member. The scout feels
+function should_add_restrictions(npc)
+    return can_evade(npc) and not is_static_post_npc(npc)
+end
+
+local RANK_LEVELS = {
+    novice = 1, trainee = 2, experienced = 3, professional = 4,
+    veteran = 5, expert = 6, master = 7, legend = 8,
+}
+
+local function rank_level(npc)
+    return RANK_LEVELS[ranks and safe_call(ranks.get_obj_rank_name, npc)] or 1
+end
+
+-- True if `npc` is its squad's scout: the highest-ranked alive online member, or the one with the
+-- lowest id among equals. The scout feels
 -- (throws bolts / lets the engine route it) proactively, so a squad always has one prober and
 -- shapeless fields get scouted before contact. A solo NPC is its own scout. One scout per squad
 -- caps proactive bolt-throwers without a spatial election.
 function is_squad_scout(npc)
     local squad = safe_call(get_object_squad, npc)
     if not squad then return true end
-    local self_id = npc:id()
+    local self_id, self_level = npc:id(), rank_level(npc)
     for member in squad:squad_members() do
-        if member.id < self_id and is_valid_stalker(level.object_by_id(member.id)) then
-            return false
+        local mate = member.id ~= self_id and level.object_by_id(member.id)
+        if mate and is_valid_stalker(mate) then
+            local mate_level = rank_level(mate)
+            if mate_level > self_level or (mate_level == self_level and member.id < self_id) then
+                return false
+            end
         end
     end
     return true
@@ -159,10 +176,19 @@ function is_wounded(npc)
     return IsWounded ~= nil and safe_call(IsWounded, npc) == true
 end
 
--- True when the NPC is where it means to be: told to stand, or at the end of its path.
+function has_standing_pose(npc)
+    local storage = db.storage[npc:id()]
+    local pose = storage and storage.state_mgr and storage.state_mgr.target_state
+    local info = pose and state_lib and state_lib.states and state_lib.states[pose]
+    return info ~= nil and info.movement == move.stand
+end
+
+-- True when the NPC is where it means to be: told to stand, holding a standing pose, or at the
+-- end of its path.
 function is_parked(npc)
     return safe_call(npc.target_movement_type, npc) == move.stand
         or safe_call(npc.path_completed, npc) == true
+        or (safe_call(npc.movement_type, npc) == move.stand and has_standing_pose(npc))
 end
 
 -- True while the NPC has somewhere to go and is not there yet.
@@ -248,6 +274,31 @@ function get_movement_state_multiplier(npc)
     return 1.0
 end
 
+local TYPE_DEFAULTS = { fire_miss_multiplier = 0.7, gravity_miss_multiplier = 1.3 }
+
+function get_type_multiplier(section)
+    for key, patterns in pairs(zz_nda_anomalies_settings.nda_miss_multiplier_anom) do
+        for i = 1, #patterns do
+            if section:find(patterns[i], 1, true) then return get_mcm_setting(key, TYPE_DEFAULTS[key]) end
+        end
+    end
+    return 1.0
+end
+
+function get_base_miss(npc)
+    return get_rank_miss_chance(npc) * get_movement_state_multiplier(npc)
+end
+
+function miss_for_anomaly(base_miss, section)
+    return math.max(0, math.min(100, math.floor(base_miss * get_type_multiplier(section or ""))))
+end
+
+function get_running_miss_chance(npc)
+    local multiplier = safe_call(npc.best_enemy, npc) and get_mcm_setting("combat_miss_multiplier", 1.5)
+        or get_mcm_setting("running_miss_multiplier", 1.3)
+    return math.max(0, math.min(100, math.floor(get_rank_miss_chance(npc) * multiplier)))
+end
+
 function get_movement_state_name(npc)
     if not is_valid_object(npc) then return "unknown" end
     
@@ -298,6 +349,18 @@ end
 function health_text(obj)
     local ok, hp = pcall(function() return obj.health end)
     return ok and type(hp) == "number" and sformat("%.2f", hp) or "?"
+end
+
+local function read_text(npc, method)
+    if type(npc[method]) ~= "function" then return "n/a" end
+    return tostring(safe_call(npc[method], npc))
+end
+
+-- What else could be holding an NPC still: a wound, a hit or scripted animation, another script.
+function hold_text(npc)
+    return sformat("critical=%s hit_anim=%s anims=%s script=%s path_type=%s",
+        read_text(npc, "critically_wounded"), read_text(npc, "is_hit_anim_playing"),
+        read_text(npc, "animation_count"), read_text(npc, "get_script"), read_text(npc, "path_type"))
 end
 
 function motion_text(npc)

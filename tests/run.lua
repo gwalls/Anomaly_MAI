@@ -4,8 +4,8 @@ local H = require("harness")
 H.standalone = false
 
 local suites = {
-    "core", "state", "cache", "markers", "npc", "kill_limit", "damage", "restrictions", "push",
-    "avoidance", "deaths", "main", "script_guard", "scenario",
+    "core", "state", "cache", "markers", "npc", "kill_limit", "flee", "damage", "restrictions", "push",
+    "avoidance", "deaths", "main", "script_guard", "scenario", "spawn_guard", "stats", "mcm",
 }
 
 for _, name in ipairs(suites) do

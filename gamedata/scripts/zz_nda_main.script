@@ -47,13 +47,19 @@ local reset_protection_cache = zz_nda_damage.reset_protection_cache
 
 local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
 local reset_npc_anomaly_state = zz_nda_push.reset_npc_anomaly_state
+local count_motion = zz_nda_push.count_motion
 
 local update_npc_restrictions = zz_nda_avoidance.update_npc_restrictions
 local begin_tick = zz_nda_avoidance.begin_tick
 
-local check_anomaly_deaths = zz_nda_deaths.check_anomaly_deaths
+local on_npc_hit = zz_nda_deaths.on_npc_hit
 
 local UPDATE_INTERVAL_SEC = 2.0
+local POPULATION_LOG_INTERVAL_MS = 60000
+
+local stalkers_seen = {}
+local seen_count = 0
+local next_population_log = 0
 
 
 -- [ Public API ]--
@@ -61,7 +67,7 @@ local UPDATE_INTERVAL_SEC = 2.0
 is_debug_enabled = zz_nda_core.is_debug_enabled
 surge_started = zz_nda_core.surge_started
 get_rank_miss_chance = zz_nda_npc.get_rank_miss_chance
-get_npc_dmg_mult = zz_nda_damage.get_npc_dmg_mult
+get_npc_anomaly_damage = zz_nda_damage.get_npc_anomaly_damage
 is_position_in_anomaly = zz_nda_cache.is_position_in_anomaly
 show_debug_anomaly_markers = zz_nda_markers.show_debug_anomaly_markers
 hide_debug_anomaly_markers = zz_nda_markers.hide_debug_anomaly_markers
@@ -100,15 +106,25 @@ end
 
 -- [ Main Update Loop ]--
 
+local function reset_population()
+    stalkers_seen = {}
+    seen_count = 0
+    next_population_log = 0
+end
+
+local function log_population(online)
+    local now = time_global()
+    if now < next_population_log then return end
+    next_population_log = now + POPULATION_LOG_INTERVAL_MS
+    dbg_log("POPULATION", "stalkers=%d seen=%d", online, seen_count)
+end
+
 function nda_periodic_tick()
     if not is_mod_enabled() then return end
     if surge_paused() then return end
     if not db.actor then return end
     if is_ignore_level() then return end
 
-    local current_time = time_global()
-
-    check_anomaly_deaths(current_time)
     ensure_cache()
 
     -- Build the anomaly name->pos map once per tick; every NPC's memory bookkeeping reuses it.
@@ -118,8 +134,9 @@ function nda_periodic_tick()
     begin_tick(cbn)
 
     -- Bubble gate (S2 inspired): when enabled, only NPCs within bubble_radius of the actor interact with
-    -- anomalies (damage on per rules); those outside have anomaly damage forced off and their
-    -- avoidance state cleared. When disabled, every online stalker is treated as inside.
+    -- anomalies (damage on per rules); those outside have anomaly damage forced off,
+    -- and their avoidance state cleared unless restrictions_ignore_radius is on. When disabled, every
+    -- online stalker is treated as inside.
     local bubble_enabled = get_mcm_setting("bubble_enabled", true)
     local bubble_radius = get_mcm_setting("bubble_radius", 150)
     local restrictions_ignore_radius = get_mcm_setting("restrictions_ignore_radius", true)
@@ -143,6 +160,8 @@ function nda_periodic_tick()
                 
                 if within_radius then
                     configure_npc_anomaly_interaction(npc)
+                elseif restrictions_ignore_radius then
+                    safe_call(npc.set_enable_anomalies_damage, npc, false)
                 else
                     -- Outside the interaction bubble: hand the NPC back to engine defaults
                     reset_npc_anomaly_state(npc)
@@ -153,9 +172,15 @@ function nda_periodic_tick()
                 end
 
                 processed = processed + 1
+                if not stalkers_seen[id] then
+                    stalkers_seen[id] = true
+                    seen_count = seen_count + 1
+                end
             end
         end
     end
+
+    log_population(processed)
 
     if processed > 0 then
         dbg_verbose("UPDATE", "Processed %d NPCs (cache: %d anomalies)",
@@ -207,6 +232,7 @@ function on_game_load()
     -- across a load), so without this a freshly loaded save would inherit up to a minute of
     -- kill stamps from whatever was playing before.
     reset_kill_logs()
+    reset_population()
 
     -- Bootstrap (or re-arm) the periodic tick. RemoveTimeEvent first so a stale chain from
     -- a prior session/level doesn't double-fire alongside the new one.
@@ -293,6 +319,8 @@ function on_game_start()
     RegisterScriptCallback("npc_on_net_spawn", on_npc_net_spawn)
     RegisterScriptCallback("anomaly_on_before_activate", on_anomaly_before_activate)
     RegisterScriptCallback("npc_on_before_hit", on_npc_before_hit)
+    RegisterScriptCallback("npc_on_hit_callback", on_npc_hit)
+    RegisterScriptCallback("npc_on_update", count_motion)
     RegisterScriptCallback("actor_on_interaction", on_actor_interaction)
     RegisterScriptCallback("on_game_load", on_game_load)
     RegisterScriptCallback("actor_on_first_update", on_game_load)
