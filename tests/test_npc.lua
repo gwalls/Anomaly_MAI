@@ -62,10 +62,16 @@ t.eq(npc.should_add_restrictions(monolith), false, "monolith routing follows its
 local lead = w:npc({ id = 20 })
 local second = w:npc({ id = 21 })
 w:squad("s", { lead, second })
-t.eq(npc.is_squad_scout(lead), true, "the lowest id is the scout")
+t.eq(npc.is_squad_scout(lead), true, "the lowest id is the scout among equals")
 t.eq(npc.is_squad_scout(second), false, "a higher id is not the scout")
+second._rank = "trainee"
+t.eq(npc.is_squad_scout(second), true, "a higher rank beats a lower id")
+t.eq(npc.is_squad_scout(lead), false, "and there is only one scout")
+second._alive = false
+t.eq(npc.is_squad_scout(lead), true, "the scout role passes on when the scout dies")
+second._alive, second._rank = true, "novice"
 lead._alive = false
-t.eq(npc.is_squad_scout(second), true, "the scout role passes on when the scout dies")
+t.eq(npc.is_squad_scout(second), true, "to whoever is left")
 t.eq(npc.is_squad_scout(plain), true, "a solo stalker is its own scout")
 
 t.eq(npc.is_wounded(plain), false, "healthy is not wounded")

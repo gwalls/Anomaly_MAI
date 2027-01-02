@@ -376,6 +376,21 @@ function zone_contains(anom, pos, margin, fallback_dist)
     return pos:distance_to(anom.pos) < fallback_dist, false
 end
 
+-- Name of a zone at `pos` that is not in the cache (switched off or ignored), for the log. The
+-- engine doesn't walk anyone out of radiation, so that is left out.
+function untracked_zone_at(pos)
+    local tracked = {}
+    for _, anom in ipairs(anomaly_cache) do tracked[anom.name] = true end
+    for _, v in pairs(bind_anomaly_field and bind_anomaly_field.fields_by_names or {}) do
+        local obj = v and v.object
+        local name = obj and safe_call(obj.name, obj)
+        if name and not tracked[name] and not sf(name, "radioactive") and type(obj.inside) == "function"
+           and safe_call(obj.inside, obj, pos, 0) == true then
+            return name, is_anomaly_zone_enabled(obj)
+        end
+    end
+end
+
 -- True if `pos` is within `radius` meters of any cached anomaly center. With `margin`, true
 -- if `pos` is within `margin` meters of any cached anomaly's shape instead, and `radius` is
 -- only the fallback for a zone whose shape cannot be tested.

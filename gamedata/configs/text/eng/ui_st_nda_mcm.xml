@@ -163,7 +163,7 @@
         <text>Shared Squad Memory</text>
     </string>
     <string id="ui_mcm_nda_shared_squad_memory_desc">
-        <text>When one squad member detects an anomaly, the rest of the squad routes around it too, without each rolling to notice it. Makes a squad avoid as a group instead of individually. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
+        <text>When one squad member detects an anomaly, squadmates within 30m route around it too, without each rolling to notice it. Squadmates further away have to notice it themselves. Requires Anomaly Memory to be on (shared records expire on the same timer). Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_legacy_anomaly_ignores">
@@ -488,6 +488,9 @@
     <string id="ui_mcm_nda_pathfinding_title">
         <text>Avoidance Settings</text>
     </string>
+    <string id="ui_mcm_nda_squad_note">
+        <text>Squad members share what they detect. Each one gets their own chance to notice an anomaly, and once one of them does, squadmates within 30m avoid it too. So the more members a squad has nearby, the better its chance of detecting an anomaly. Needs Shared Squad Memory and Anomaly Memory, both on the Detection Settings page.</text>
+    </string>
 
     <string id="ui_mcm_nda_npc_stuck_timeout">
         <text>Stuck Timeout (s)</text>
@@ -500,7 +503,7 @@
         <text>Engine Avoidance (feel)</text>
     </string>
     <string id="ui_mcm_nda_engine_avoidance_desc">
-        <text>Let NPCs use the engine's native feel system (throwing bolts) to route around anomalies. This also works on anomalies that pathfinding can't block because their shape covers no ground the AI can walk on. One scout per squad probes proactively, and any NPC that takes a hit also probes while it backs away. Turn OFF for maximum stability. Default: ON</text>
+        <text>Let NPCs use the engine's native feel system (throwing bolts) to route around anomalies. This also works on anomalies that pathfinding can't block because their shape covers no ground the AI can walk on. Each squad's highest-ranked member scouts ahead with bolts, and any NPC that takes a hit also probes while it backs away. Turn OFF for maximum stability. Default: ON</text>
     </string>
 
     <string id="ui_mcm_nda_clear_avoid_restrictors">

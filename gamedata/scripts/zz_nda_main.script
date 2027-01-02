@@ -47,6 +47,7 @@ local reset_protection_cache = zz_nda_damage.reset_protection_cache
 
 local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
 local reset_npc_anomaly_state = zz_nda_push.reset_npc_anomaly_state
+local count_motion = zz_nda_push.count_motion
 
 local update_npc_restrictions = zz_nda_avoidance.update_npc_restrictions
 local begin_tick = zz_nda_avoidance.begin_tick
@@ -319,6 +320,7 @@ function on_game_start()
     RegisterScriptCallback("anomaly_on_before_activate", on_anomaly_before_activate)
     RegisterScriptCallback("npc_on_before_hit", on_npc_before_hit)
     RegisterScriptCallback("npc_on_hit_callback", on_npc_hit)
+    RegisterScriptCallback("npc_on_update", count_motion)
     RegisterScriptCallback("actor_on_interaction", on_actor_interaction)
     RegisterScriptCallback("on_game_load", on_game_load)
     RegisterScriptCallback("actor_on_first_update", on_game_load)

@@ -40,6 +40,14 @@ do
     avoid.update_npc_restrictions(npc, 30)
     t.eq(w:count("add_restrictions"), 0, "an unchanged set is not re-issued")
 
+    npc._restr = {}
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near", "a block lifted by a job change is put back")
+    t.eq(w:count("invalidate_restrictions"), 0, "without forcing a reroute")
+    w:clear_log()
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("_restrictions%("), 0, "and then left alone")
+
     npc._pos = vec(20, 0, 0)
     avoid.update_npc_restrictions(npc, 30)
     t.eq(npc:in_restrictions(), "zone_near,zone_far", "a second zone coming into range is added")
@@ -48,6 +56,116 @@ do
     avoid.update_npc_restrictions(npc, 30)
     t.eq(npc:in_restrictions(), "", "restrictions are dropped away from every zone")
     t.eq(npc._feel, false, "and feel is switched off")
+end
+
+do
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    npc._pos = vec(10, 0, 3.5)
+    avoid.update_npc_restrictions(npc, 30)
+    w:clear_log()
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "a blocked zone stays blocked while the NPC is at its edge")
+    t.eq(w:count("_restrictions%("), 0, "without touching the restrictions every tick")
+
+    npc._pos = vec(10, 0, 2.9)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_far", "it is unblocked once the NPC is inside it")
+    t.eq(w:count("unblocked %[zone_near%] %(inside it%)"), 1, "and the unblock is logged")
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(w:count("unblocked %[zone_near%]"), 1, "only once")
+
+    npc._pos = vec(10, 0, 3.5)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_far", "back at the edge it is not blocked again yet")
+    npc._pos = vec(10, 0, 4.5)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "further out it is")
+end
+
+do
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    npc._pos, npc._accessible = vec(10, 0, 3.5), false
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_far", "a zone is unblocked at its edge when the NPC's own spot is blocked")
+    t.eq(w:count("unblocked %[zone_near%] %(standing on blocked ground"), 1, "and the log says so")
+end
+
+-- An NPC that has come to the edge of zone_near, which is blocked for it.
+local function at_edge()
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    npc._move = MOVE.walk
+    avoid.update_npc_restrictions(npc, 30)
+    npc._pos = vec(10, 0, 3.5)
+    local function wait(ticks, step)
+        for _ = 1, ticks do
+            w.now = w.now + 2000
+            if step then npc._pos = vec(npc._pos.x + step, 0, npc._pos.z) end
+            avoid.update_npc_restrictions(npc, 30)
+        end
+    end
+    wait(1)
+    return w, npc, wait
+end
+
+do
+    local w, npc, wait = at_edge()
+    npc:add_restrictions("", "zone_engine")
+    wait(1)
+    t.eq(npc:in_restrictions():find("zone_near", 1, true) ~= nil, true, "an NPC held still at an edge keeps the block at first")
+    wait(1)
+    t.eq(npc:in_restrictions():find("zone_near", 1, true), nil, "after 4 s of getting nowhere the zone is unblocked")
+    t.eq(w:count("unblocked %[zone_near%] %(closed in at its edge%)"), 1, "and the log says why")
+    t.eq(npc:in_restrictions():find("zone_engine", 1, true) ~= nil, true, "the engine's own block on the other side is left alone")
+    wait(5)
+    t.eq(npc:in_restrictions():find("zone_near", 1, true), nil, "it is not blocked again while the NPC is still there")
+    npc._pos = vec(10, 0, -6)
+    wait(1)
+    t.eq(npc:in_restrictions():find("zone_near", 1, true) ~= nil, true, "it is once the NPC got away")
+end
+
+do
+    local w, npc, wait = at_edge()
+    npc._path_done = true
+    wait(10)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "an NPC that has arrived at an edge keeps the block")
+    npc._path_done = false
+    wait(1)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "setting off again starts the count from there")
+    wait(1)
+    t.eq(npc:in_restrictions(), "zone_far", "and it is let through if it then can't move")
+end
+
+do
+    local w, npc, wait = at_edge()
+    npc._pos = vec(7, 0, 3.4)
+    wait(1)
+    npc._pos = vec(8, 0, 3.4)
+    wait(4, 0.6)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "an NPC walking along an edge keeps the block")
+    t.eq(w:count("closed in"), 0, "and is never taken for a stuck one")
+end
+
+do
+    local w, npc, wait = at_edge()
+    npc._enemy = w:npc({ id = 11, name = "enemy", pos = vec(60, 0, 0) })
+    wait(10)
+    t.eq(npc:in_restrictions(), "zone_near,zone_far", "an NPC holding still in a fight keeps the block")
+end
+
+do
+    local w, avoid = setup()
+    w.near.inside = false
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_near", "a zone without a shape test is blocked")
+    npc._pos = vec(10, 0, 3.5)
+    avoid.update_npc_restrictions(npc, 30)
+    t.eq(npc:in_restrictions(), "zone_far", "and unblocked by distance to its center as before")
 end
 
 do
@@ -62,6 +180,156 @@ do
     w:clear_log()
     avoid.update_npc_restrictions(npc, 30)
     t.eq(w:count("movement_enabled"), 0, "but not for a wounded NPC")
+end
+
+do
+    local w, avoid, state = setup()
+    w:anomaly({ id = 3, name = "zone_near_0001", pos = vec(13, 0, 8) })
+    w:mod("cache").invalidate_cache()
+    w.tick()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), rank = "master" })
+    npc._inside = true
+    avoid.update_npc_restrictions(npc, 12)
+    t.eq(npc:in_restrictions(), "zone_near_0001", "a zone the NPC walked into is left to the engine to block")
+
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.get_out_of_anomaly
+    w:advance(2000)
+    avoid.update_npc_restrictions(npc, 12)
+    t.eq(npc:in_restrictions(), "zone_near_0001,zone_near", "it is blocked if the engine backs the NPC out without doing so")
+    t.eq(w:count("blocked %[zone_near%] %(backing out"), 1, "and the log says so")
+    t.eq(table.concat(state[10].own_restrictions, ","), "zone_near_0001", "like the engine's own block, it is not NDA's to drop")
+
+    w:clear_log()
+    w:advance(2000)
+    avoid.update_npc_restrictions(npc, 12)
+    t.eq(w:count("_restrictions%("), 0, "it is not blocked twice")
+
+    npc._pos, npc._inside, npc._action, npc._sub_action = vec(10, 0, 5), false, nil, nil
+    w:advance(2000)
+    avoid.update_npc_restrictions(npc, 12)
+    npc._pos, npc._inside = vec(10, 0, 1), true
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.get_out_of_anomaly
+    w:advance(2000)
+    avoid.update_npc_restrictions(npc, 12)
+    t.ok(npc:in_restrictions():find("zone_near$") or npc:in_restrictions():find("zone_near,"), "it stays blocked when the NPC steps back in")
+
+    npc._restr = {}
+    w:advance(2000)
+    avoid.update_npc_restrictions(npc, 12)
+    t.eq(npc:in_restrictions(), "zone_near,zone_near_0001", "and is blocked again after a job change lifts it, like the ones it avoids")
+end
+
+do
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), rank = "master" })
+    npc._inside = true
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.detect_anomaly
+    for _ = 1, 3 do
+        avoid.update_npc_restrictions(npc, 12)
+        w:advance(2000)
+    end
+    t.eq(npc:in_restrictions(), "", "an NPC that is not being backed out gets no such block")
+end
+
+do
+    local w, avoid = setup()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(10, 0, 1), rank = "master", scheme = "camper" })
+    npc._inside = true
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.get_out_of_anomaly
+    w:mod("state").npc_state[10] = { contacted = true, feel_on = true }
+    avoid.update_npc_restrictions(npc, 12)
+    t.eq(npc:in_restrictions(), "zone_near", "one at a static post is covered too")
+end
+
+-- An NPC the engine is walking out of zone_dead, which NDA does not track. zone_near is 10 m off.
+local function in_dead_zone(opts)
+    opts = opts or {}
+    local w, avoid, state = setup()
+    w:anomaly({ id = 3, name = "zone_radioactive_weak1", pos = vec(0, 0, 0), enabled = false })
+    local dead = w:anomaly({ id = 4, name = opts.zone or "zone_dead", pos = vec(0, 0, 1), enabled = opts.enabled == true })
+    w:mod("cache").invalidate_cache()
+    w.tick()
+    local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    avoid.update_npc_restrictions(npc, 30)
+    local function out(on)
+        npc._action = on and H.ids.action_anomaly_planner or nil
+        npc._sub_action = on and H.ids.get_out_of_anomaly or nil
+        npc._path_done, npc._move, npc._target_move = on, on and MOVE.stand or MOVE.walk, MOVE.walk
+    end
+    out(true)
+    local function wait(ticks, step)
+        for _ = 1, ticks do
+            w.now = w.now + 2000
+            if step then npc._pos = vec(npc._pos.x + step, 0, npc._pos.z) end
+            avoid.update_npc_restrictions(npc, 30)
+        end
+    end
+    return w, npc, wait, out, dead, state
+end
+
+do
+    local w, npc, wait, out = in_dead_zone()
+    wait(2)
+    t.eq(npc._feel, true, "an NPC the engine is walking out of a zone keeps its feel at first")
+    wait(1)
+    t.eq(npc._feel, false, "after 4 s on the spot in a switched-off zone it goes off")
+    t.eq(w:count("stuck getting out of %[zone_dead%] %(switched off%)"), 1, "and the log names the zone")
+    t.eq(npc:in_restrictions(), "zone_near", "the active zones it knows stay blocked")
+
+    out(false)
+    wait(5)
+    t.eq(npc._feel, false, "it stays off while the NPC is still there")
+    wait(1, -5)
+    t.eq(npc._feel, false, "and on the way out")
+    wait(1, -5)
+    t.eq(npc._feel, true, "it is back once the NPC got away")
+    t.eq(w:count("stuck getting out"), 1, "the release is logged once")
+end
+
+do
+    local w, npc, wait = in_dead_zone({ zone = "campfire_1", enabled = true })
+    wait(3)
+    t.eq(npc._feel, false, "the same goes for a zone on the ignore list")
+    t.eq(w:count("stuck getting out of %[campfire_1%] %(ignored%)"), 1, "and the log says it is ignored")
+end
+
+do
+    local w, npc, wait = in_dead_zone()
+    wait(8, -0.6)
+    t.eq(npc._feel, true, "an NPC that is getting out keeps its feel")
+    t.eq(w:count("stuck getting out"), 0, "and is not taken for a stuck one")
+end
+
+do
+    local w, npc, wait = in_dead_zone()
+    npc._pos = vec(10, 0, 1)
+    wait(10)
+    t.eq(npc._feel, true, "an NPC in an active zone keeps its feel")
+end
+
+do
+    local w, npc, wait, out, dead = in_dead_zone()
+    wait(3)
+    out(false)
+    dead._enabled = true
+    w:mod("cache").invalidate_cache()
+    w.tick()
+    wait(1)
+    t.eq(npc._feel, true, "feel comes back if the zone is switched on around the NPC")
+end
+
+do
+    local w, npc, wait = in_dead_zone()
+    w.G.db.storage[10] = { active_scheme = "camper" }
+    wait(3)
+    t.eq(npc._feel, false, "an NPC on its way to a static post is released too")
+end
+
+do
+    local w, npc, wait = in_dead_zone()
+    npc._action, npc._sub_action = H.ids.action_anomaly_planner, H.ids.detect_anomaly
+    wait(10)
+    t.eq(npc._feel, true, "standing still to throw bolts is not being stuck")
 end
 
 do
@@ -240,8 +508,15 @@ do
     t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), true, "the squad knows what its scout found")
     t.eq(avoid.squad_knows_anomaly(mate, "zone_far", w.now, 60000), false, "but not what nobody found")
     t.eq(avoid.squad_knows_anomaly(scout, "zone_near", w.now, 60000), false, "an NPC's own memory does not count")
+    scout._pos = vec(0, 0, 33)
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), false, "a squadmate too far away can't tell")
+    scout._pos = vec(0, 0, 32)
+    t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now, 60000), true, "one 30 m away can")
     avoid.update_npc_restrictions(mate, 30)
     t.eq(mate:in_restrictions(), "zone_near", "a squadmate adopts the discovery without rolling")
+    scout._pos = vec(0, 0, 200)
+    avoid.update_npc_restrictions(mate, 30)
+    t.eq(mate:in_restrictions(), "zone_near", "and keeps it when the squad splits up")
     t.eq(mate._feel, false, "only the scout feels")
     t.eq(avoid.squad_knows_anomaly(mate, "zone_near", w.now + 61000, 60000), false, "squad knowledge decays")
 end
@@ -249,15 +524,20 @@ end
 do
     local w, avoid, state = setup({ npc_stuck_timeout = 10 })
     local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+    npc._restr = { "zone_near" }
+    npc.is_hit_anim_playing = function() return true end
+    npc.animation_count = function() return 2 end
     for _ = 1, 7 do
         avoid.update_npc_restrictions(npc, 30)
         w:advance(2000)
     end
+    t.eq(npc:in_restrictions(), "", "the sprint lifts the engine's own block too")
+    t.eq(w:count("npc server remove_in_restriction%(1%)"), 1, "on the server object as well")
     t.eq(w:count("stalled: 12s without progress"), 1, "an NPC routing with no progress stalls")
     t.eq(w:count("stalled: .* feel=true action=alife/0 move=walk target=walk"), 1, "the line says what it was doing")
     t.eq(state[10].push_through, true, "and it sprints through the field")
     t.eq(state[10].push_through_single, nil, "in field mode")
-    t.eq(w:count("stalled: .* pos=%[0.0, 0.0, 0.0%] moved=0.0 walked=0.0 nearest=%[zone_near%] dist=10.0 blocked=true"), 1,
+    t.eq(w:count("stalled: .* pos=%[0.0, 0.0, 0.0%] moved=0.0 needed=8.0 walked=0.0 player=%? pace=100%% nearest=%[zone_near%] dist=10.0 blocked=true"), 1,
         "with where it is, how far it got and the nearest zone")
 
     for i = 1, 12 do
@@ -266,9 +546,33 @@ do
         w:advance(2000)
     end
     local line = w:lines("stuck in field mode")[1] or ""
+    t.ok(line:find("critical=n/a hit_anim=true anims=2 script=n/a path_type=0", 1, true), "and what might be holding it")
     t.ok(line:find("nearest=[zone_near]", 1, true) and line:find("blocked=false", 1, true), "a stuck sprint reports the same details")
     t.ok((tonumber(line:match("walked=([%d.]+)")) or 0) > (tonumber(line:match("moved=([%d.]+)")) or 99),
         "pacing shows as walking further than it moved")
+end
+
+do
+    local function distant(speed)
+        local w, avoid, state = setup()
+        w:actor(vec(200, 0, 0))
+        local npc = w:npc({ id = 10, name = "npc", pos = vec(0, 0, 0), rank = "master" })
+        local push = w:mod("push")
+        for _ = 1, 25 do
+            avoid.update_npc_restrictions(npc, 30)
+            for _ = 1, 4 do
+                w:advance(500)
+                push.count_motion(npc)
+            end
+            npc._pos = vec(0, 0, npc._pos.z + speed * 2)
+        end
+        return w, state[10]
+    end
+    local w, st = distant(0.1)
+    t.eq(st.push_through, nil, "a distant stalker creeping at the engine's pace is not stuck")
+    w, st = distant(0)
+    t.eq(st.push_through, true, "one that isn't moving at all still gets out")
+    t.eq(w:count("stalled: 42s .* needed=1.6 .*player=200m pace=20%%"), 1, "and the line says how slow and far it is")
 end
 
 do
@@ -392,6 +696,7 @@ do
     t.eq(w:count("%]%[STANDING%] %[npc%] in place for 60s, 50m from %[post_walk%]"), 1,
         "a stalker who stays in place short of its post is logged")
     t.eq(w:count("post_blocked=true.*zones_blocked=0 avoiding=false"), 1, "with what is in the way")
+    t.eq(w:count("STANDING.*player=0m pace=100%%"), 1, "and how far away the player is")
     t.eq(stand({ ticks = 65 }):count("STANDING"), 2, "once a minute")
     t.eq(stand({ far_level = true }):count("post_blocked=false"), 1, "a post on another level isn't tested")
     t.eq(stand({ post = vec(3, 0, 0) }):count("STANDING"), 0, "not one at its post")
@@ -406,6 +711,9 @@ do
         w.G.db.storage[10].camper.path_walk = i < 25 and "old_walk" or "post_walk"
     end
     t.eq(stand({ each = new_job }):count("STANDING"), 0, "a new job restarts the clock")
+    local function wander_off(npc, i) npc._pos = i == 25 and vec(500, 0, 0) or vec(0, 0, 0) end
+    t.eq(stand({ each = wander_off }):count("STANDING"), 0, "so does leaving the anomalies and coming back")
+    t.eq(stand({ each = wander_off, ticks = 57 }):count("in place for 60s"), 1, "and only the time since then counts")
     t.eq(stand({ each = new_job, ticks = 56 }):count("in place for 60s"), 1, "which then runs as usual")
 end
 

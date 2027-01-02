@@ -7,7 +7,7 @@ This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which i
 ## What the mod does
 
 - **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank and on whether they are standing, walking, running or fighting. By default, a stalker who is calmly walking or standing always notices.
-- **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout who probes with bolts.
+- **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout, its highest-ranked member, who probes with bolts.
 - **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever sees one coming, or is hit by one, runs clear of it and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
 - **Damage.** Anomalies can hurt and kill stalkers, who cry out as they do when shot. Outfits and helmets protect stalkers as well as they would protect you, higher ranks shrug off a little more, and a kill limit prevents mass die-offs.
 - **Campfires.** New dynamic anomalies aren't placed on top of campfires. This works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either.
@@ -25,7 +25,7 @@ The first chart runs about every 2 seconds for every active stalker. A touch can
 flowchart TD
     start(["Within 30 m of an anomaly"]) --> avoids{{"Do they avoid anomalies at all?"}}
     avoids -- No --> normal["Carry on as normal"]
-    avoids -- Yes --> notices{{"Do they notice it?<br/>One roll, by rank and movement.<br/>If a squadmate knows, they know."}}
+    avoids -- Yes --> notices{{"Do they notice it?<br/>One roll, by rank and movement.<br/>If a squadmate within 30 m knows, they know."}}
     notices -- No --> unaware["Unaware for up to a minute"]
     notices -- Yes --> around["Walk around it.<br/>The squad scout throws bolts."]
     around --> stuck{{"No progress for 40 seconds?"}}
@@ -104,9 +104,9 @@ The damage rules, kill limits, heal and loot guards and most of the settings are
 | A stalker is hit by an anomaly | Sprints straight away, in whatever direction they were going | Backs out first, and only sprints if the hits continue |
 | A guard or camper is hit by an anomaly | Stays at their post | Gets out |
 | A stalker on patrol is hit by an anomaly | Can keep following the route through it | Leaves the route and backs out, and runs well clear if the route keeps leading back in |
-| A stalker fails to notice an anomaly | Gets another chance about every 2 seconds | Stays unaware of it for up to a minute, unless they get hit or a squadmate notices it |
-| One squad member notices an anomaly | Only that stalker avoids it | The whole squad avoids it |
-| Bolt throwing | Any stalker, but only where anomalies are sparse | The squad's scout and anyone who was just hit, in dense fields too |
+| A stalker fails to notice an anomaly | Gets another chance about every 2 seconds | Stays unaware of it for up to a minute, unless they get hit or a squadmate nearby notices it |
+| One squad member notices an anomaly | Only that stalker avoids it | Every squadmate within 30 m avoids it |
+| Bolt throwing | Any stalker, but only where anomalies are sparse | The squad's highest-ranked member and anyone who was just hit, in dense fields too |
 | Veterans and higher ranks | Miss few anomalies; masters and legends are immune to damage | Make more mistakes, and nobody is immune because of rank |
 | A stalker stuck near an anomaly | Runs through after 20 seconds, even if they were only fighting or standing around | Runs through after 40 seconds of trying to get somewhere |
 | Wounded stalkers | Can be ordered to run | Left alone until they are helped |

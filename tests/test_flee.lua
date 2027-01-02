@@ -624,11 +624,18 @@ do
     t.eq(st.known_anomalies.ghost1.detected, true, "and knows about it from then on")
 
     w, flee, npc, ghost, st = approach({ roll = 1, setup = function(w, npc, _, state)
-        local mate = w:npc({ id = 11, name = "mate", pos = vec(40, 0, 0) })
+        local mate = w:npc({ id = 11, name = "mate", pos = vec(25, 0, 0) })
         w:squad("s", { npc, mate })
         state[11] = { known_anomalies = { ghost1 = { last_seen = w.now, detected = true } } }
     end })
     t.ok(st.flee and not w.rolls, "a squadmate who knows about it gives the warning")
+
+    w, flee, npc, ghost, st = approach({ roll = 1, setup = function(w, npc, _, state)
+        local mate = w:npc({ id = 11, name = "mate", pos = vec(40, 0, 0) })
+        w:squad("s", { npc, mate })
+        state[11] = { known_anomalies = { ghost1 = { last_seen = w.now, detected = true } } }
+    end })
+    t.ok(not st.flee and w.rolls == 1, "but not from 40 m away")
 
     w, flee, npc, ghost, st = approach({ setup = function(w)
         w.settings.anomaly_memory_decay = 0

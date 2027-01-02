@@ -311,6 +311,7 @@ function on_mcm_load()
                 }),
 
                 subcategory("avoidance", "ui_mcm_nda_pathfinding_title", {
+                    { id = "squad_note", type = "desc", text = "ui_mcm_nda_squad_note" },
                     track("npc_stuck_timeout", 4, 120, 1),
                     check("engine_avoidance"),
                     check("block_corpse_loot_in_anomalies"),

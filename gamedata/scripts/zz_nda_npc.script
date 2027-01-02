@@ -142,17 +142,31 @@ function should_add_restrictions(npc)
     return can_evade(npc) and not is_static_post_npc(npc)
 end
 
--- True if `npc` is its squad's scout: the lowest-id alive online member. The scout feels
+local RANK_LEVELS = {
+    novice = 1, trainee = 2, experienced = 3, professional = 4,
+    veteran = 5, expert = 6, master = 7, legend = 8,
+}
+
+local function rank_level(npc)
+    return RANK_LEVELS[ranks and safe_call(ranks.get_obj_rank_name, npc)] or 1
+end
+
+-- True if `npc` is its squad's scout: the highest-ranked alive online member, or the one with the
+-- lowest id among equals. The scout feels
 -- (throws bolts / lets the engine route it) proactively, so a squad always has one prober and
 -- shapeless fields get scouted before contact. A solo NPC is its own scout. One scout per squad
 -- caps proactive bolt-throwers without a spatial election.
 function is_squad_scout(npc)
     local squad = safe_call(get_object_squad, npc)
     if not squad then return true end
-    local self_id = npc:id()
+    local self_id, self_level = npc:id(), rank_level(npc)
     for member in squad:squad_members() do
-        if member.id < self_id and is_valid_stalker(level.object_by_id(member.id)) then
-            return false
+        local mate = member.id ~= self_id and level.object_by_id(member.id)
+        if mate and is_valid_stalker(mate) then
+            local mate_level = rank_level(mate)
+            if mate_level > self_level or (mate_level == self_level and member.id < self_id) then
+                return false
+            end
         end
     end
     return true
@@ -316,6 +330,18 @@ end
 function health_text(obj)
     local ok, hp = pcall(function() return obj.health end)
     return ok and type(hp) == "number" and sformat("%.2f", hp) or "?"
+end
+
+local function read_text(npc, method)
+    if type(npc[method]) ~= "function" then return "n/a" end
+    return tostring(safe_call(npc[method], npc))
+end
+
+-- What else could be holding an NPC still: a wound, a hit or scripted animation, another script.
+function hold_text(npc)
+    return sformat("critical=%s hit_anim=%s anims=%s script=%s path_type=%s",
+        read_text(npc, "critically_wounded"), read_text(npc, "is_hit_anim_playing"),
+        read_text(npc, "animation_count"), read_text(npc, "get_script"), read_text(npc, "path_type"))
 end
 
 function motion_text(npc)

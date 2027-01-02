@@ -73,6 +73,21 @@ end
 
 do
     local w, push, npc, st = setup()
+    w:anomaly({ id = 1, name = "zone_a", pos = vec(5, 0, 0) })
+    w:mod("cache").ensure_cache()
+    npc._restr = { "zone_a" }
+    push.enter_push_through(npc, st, "test", true)
+    t.eq(npc:in_restrictions(), "zone_a", "a short dash keeps the engine's blocks")
+    st.walked = 8
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "zone_a", "so does a field sprint by an NPC that was walking about")
+    st.walked = 0.4
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "", "one that couldn't move at all gets them lifted")
+end
+
+do
+    local w, push, npc, st = setup()
     push.request_push_through(npc, st, "test", true)
     t.eq(st.push_through, true, "commits at once when not feeling")
 
@@ -184,6 +199,67 @@ do
     push.stuck_since(st, "a", "t", vec(4, 0, 0), 2000)
     push.stuck_since(st, "a", "t", vec(0, 0, 0), 4000)
     t.eq(st.walked, 8, "distance is tracked while sprinting too")
+end
+
+do
+    local w, push, npc, st = setup()
+    w:actor(vec(100, 0, 0))
+    local pos = vec(0, 0, 0)
+    push.track_motion(st, pos, w.now)
+    push.count_motion(npc)
+    for _ = 1, 4 do w:advance(500); push.count_motion(npc) end
+    push.track_motion(st, pos, w.now)
+    t.eq(st.motion, 400, "a distant NPC is given a tenth of a second per update")
+    t.eq(st.pace, 0.2, "a fifth of its normal pace")
+    for _ = 1, 40 do w:advance(50); push.count_motion(npc) end
+    push.track_motion(st, pos, w.now)
+    t.eq(st.pace, 1, "frequent updates are full pace")
+    w:advance(2000)
+    push.track_motion(st, vec(90, 0, 0), w.now)
+    t.eq(st.pace, 1, "so is being near the player")
+    w:advance(2000)
+    push.track_motion(st, pos, w.now)
+    t.eq(st.pace, 0, "no updates is no motion")
+    push.count_motion(w:npc({ id = 12, name = "unknown" }))
+    t.eq(w:mod("state").npc_state[12], nil, "an NPC the mod isn't tracking is skipped")
+end
+
+do
+    local w, push, npc = setup()
+    w:actor(vec(200, 0, 0))
+    local function run(pace, speed, seconds, parked_until)
+        local st, stalled = {}, false
+        for now = 0, seconds * 1000, 2000 do
+            local pos = vec(speed(now), 0, 0)
+            st.update_motion = 2000 * pace
+            push.track_motion(st, pos, now)
+            npc._target_move = now < (parked_until or 0) and MOVE.stand or nil
+            stalled = push.avoidance_stalled(npc, st, pos, now, 40000) or stalled
+        end
+        return stalled, st
+    end
+    local function walk(v) return function(now) return now / 1000 * v end end
+    t.eq(run(0.16, walk(0.2), 300), false, "a slowed walk is progress")
+    t.eq(run(1, walk(0.1), 300), true, "the same crawl at full pace is not")
+    t.eq(run(0.03, walk(0.036), 300), false, "nor is the slowest walk seen in game stuck")
+    t.eq(run(0.16, walk(0), 44), true, "a distant NPC that doesn't move is stuck")
+    t.eq(run(0, walk(0), 44), true, "even with hardly any updates")
+    t.eq(run(0.16, function(now) return now % 4000 == 0 and 1.5 or 0 end, 90), true, "and so is one pacing on the spot")
+    t.eq(run(0.16, walk(0), 100, 62000), false, "time spent parked still does not count")
+    t.eq(run(0.16, walk(0), 106, 62000), true, "and the clock runs again afterwards")
+end
+
+do
+    local w, push, npc, st = setup()
+    w:anomaly({ id = 1, name = "zone_a", pos = vec(5, 0, 0) })
+    w:mod("cache").ensure_cache()
+    npc._restr = { "zone_a" }
+    st.walked, st.needed = 0.4, 1.3
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "zone_a", "a slowed NPC that did walk is not pinned")
+    st.walked = 0.05
+    push.enter_push_through(npc, st, "test", false)
+    t.eq(npc:in_restrictions(), "", "one that didn't is")
 end
 
 do

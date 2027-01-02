@@ -4,6 +4,10 @@ local tconcat = table.concat
 local safe_call = zz_nda_core.safe_call
 local is_valid_object = zz_nda_core.is_valid_object
 local dbg_verbose = zz_nda_core.dbg_verbose
+local dbg_log = zz_nda_core.dbg_log
+local get_position_copy = zz_nda_core.get_position_copy
+
+local get_nearby_anomalies = zz_nda_cache.get_nearby_anomalies
 
 local npc_state = zz_nda_state.npc_state
 
@@ -28,6 +32,31 @@ end
 -- True if `name` is one of the comma-separated names in `list`.
 function restriction_listed(list, name)
     return list ~= "" and sf("," .. list .. ",", "," .. name .. ",", 1, true) ~= nil
+end
+
+-- Unblocks the anomalies within `radius` meters that the engine blocked for this NPC. Drops each
+-- one from both the live restrictions and the server object: with only one of them cleared, the
+-- engine would not block the zone again on the next touch.
+function release_engine_restrictions(npc, radius)
+    local se_npc = alife_object(npc:id())
+    if not se_npc then return end
+    local current = safe_call(npc.in_restrictions, npc) or ""
+    if current == "" then return end
+
+    local released = {}
+    for _, anom in ipairs(get_nearby_anomalies(get_position_copy(npc), radius)) do
+        local se_zone = restriction_listed(current, anom.name) and anom.id and alife_object(anom.id)
+        if se_zone and se_zone:name() == anom.name then
+            local sim = alife()
+            safe_call(sim.remove_in_restriction, sim, se_npc, anom.id)
+            released[#released + 1] = anom.name
+        end
+    end
+    if #released == 0 then return end
+
+    local names = tconcat(released, ",")
+    safe_call(npc.remove_restrictions, npc, "", names)
+    dbg_log("PUSH_THROUGH", "[%s] unblocked for the sprint: [%s]", npc:name() or "?", names)
 end
 
 -- Replaces NDA's own names on the NPC with `names`. A name the NPC already carries from
@@ -57,6 +86,20 @@ function same_restriction_set(a, b)
         if not seen[b[i]] then return false end
     end
     return true
+end
+
+function restrictions_in_place(npc, st, names)
+    if not same_restriction_set(names, st.restrictions) then return false end
+    local current = safe_call(npc.in_restrictions, npc)
+    if not current then return true end
+
+    local lifted = {}
+    for i = 1, #names do
+        if not restriction_listed(current, names[i]) then lifted[#lifted + 1] = names[i] end
+    end
+    if #lifted == 0 then return true end
+    dbg_log("RESTR", "[%s] putting back [%s] (lifted by another script)", npc:name() or "?", tconcat(lifted, ","))
+    return false
 end
 
 -- True if `detected` contains an anomaly the NPC hadn't already encountered (`known_before`,

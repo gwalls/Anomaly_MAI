@@ -223,6 +223,7 @@ function World:npc(o)
         for _, info in ipairs(o.info) do n._info[info] = true end
     end
     self.objects[o.id] = n
+    self.server[o.id] = self.server[o.id] or { name = function() return n._name end }
     self.G.db.OnlineStalkers[o.id] = n
     if o.scheme then self.G.db.storage[o.id] = { active_scheme = o.scheme } end
     return n
@@ -375,6 +376,11 @@ function H.new(opts)
     G.db = { actor = nil, OnlineStalkers = {}, storage = {} }
     G.bind_anomaly_field = { fields_by_names = {} }
     G.alife_object = function(id) return w.server[id] end
+    G.alife = function()
+        return { remove_in_restriction = function(_, se_obj, id)
+            w:record("%s server remove_in_restriction(%s)", se_obj:name(), tostring(id))
+        end }
+    end
 
     G.IsStalker = function(o) return o ~= nil and o._stalker == true end
     G.IsTrader = function(o) return o ~= nil and o._trader == true end

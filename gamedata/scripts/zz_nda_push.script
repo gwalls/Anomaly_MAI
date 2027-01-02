@@ -9,6 +9,7 @@ local dbg_log = zz_nda_core.dbg_log
 local npc_state = zz_nda_state.npc_state
 
 local clear_npc_restrictions = zz_nda_restrictions.clear_npc_restrictions
+local release_engine_restrictions = zz_nda_restrictions.release_engine_restrictions
 
 local is_wounded = zz_nda_npc.is_wounded
 local is_travelling = zz_nda_npc.is_travelling
@@ -27,12 +28,23 @@ local STUCK_PROGRESS_DIST = 8
 local STUCK_HARD_MULT = 2
 local STUCK_HARD_PROGRESS_DIST = 24
 
+-- Away from the player the engine only moves an NPC when it updates it, and by no more than
+-- PACE_STEP_MS worth of walking each time, so it creeps along at a fraction of its speed. Both
+-- distances above are scaled down to the pace it was really given, but never below MIN_PROGRESS_DIST.
+local FULL_PACE_DIST = 30
+local PACE_STEP_MS = 100
+local MIN_PROGRESS_DIST = 0.5
+
 -- Seconds to hold FEEL off before setting squad.rush_to_target on a push_through commit.
 -- Lets an in-flight bolt-throw animation finish so its CMissile leaves the hand HudItem
 -- slot before the movement transition, avoiding the CKinematics skeleton-mutex deadlock.
 local FEEL_TO_RUSH_DELAY = 1.5
 
 local SETTLED_MS = 6000
+
+-- An NPC that walked less than this many meters since its last progress has no way out at all, as
+-- opposed to one pacing a short patrol or held up by the crowd. Scaled by pace as well.
+local PINNED_WALKED = 1
 
 
 -- [ Feel & Squad Rush ]--
@@ -69,10 +81,19 @@ end
 
 -- [ Push-Through ]--
 
+-- The engine backs an NPC out to the nearest free spot without checking that it leads anywhere,
+-- so its own blocks can close the NPC in.
+function release_if_pinned(npc, st)
+    local pace = (st.needed or STUCK_PROGRESS_DIST) / STUCK_PROGRESS_DIST
+    if (st.walked or 0) >= PINNED_WALKED * pace then return end
+    release_engine_restrictions(npc, get_mcm_setting("base_detection_radius", 30))
+end
+
 -- Mark one NPC as pushing through: drop restrictions/feel and set state. Doesn't touch the
 -- squad rush flag (set_squad_running's job). `single` = in-contact mode (exits when clear of
 -- any damage radius); field mode (stuck) exits when no anomalies remain nearby, or on reaching
--- a waypoint clear of them. Either ends once the NPC has settled (sprint_settled).
+-- a waypoint clear of them. Either ends once the NPC has settled (sprint_settled). Field mode
+-- also lifts the engine's own blocks for a pinned NPC.
 function enter_push_through(npc, st, reason, single)
     st.pre_push_run        = (safe_call(npc.movement_type, npc) == move.run)
     st.push_through        = true
@@ -88,6 +109,7 @@ function enter_push_through(npc, st, reason, single)
     set_npc_feel(npc, st, false)
     clear_npc_restrictions(npc)
     dbg_log("PUSH_THROUGH", "[%s] sprinting through (%s, %s)", npc:name() or "?", reason, single and "single" or "field")
+    if not single then release_if_pinned(npc, st) end
 end
 
 -- Stop sprinting: drop the squad rush flag, let the NPC stand if its pose is a standing one, or
@@ -169,14 +191,62 @@ local function reset_walked(st, npc_pos)
     st.walk_pos = npc_pos
 end
 
--- True once the NPC has gone npc_stuck_timeout seconds without STUCK_PROGRESS_DIST of net
--- progress. Re-anchors on progress. anchor_key/time_key pick the state fields, so it serves
+-- npc_on_update: fires on exactly the updates that move a distant NPC.
+function count_motion(npc)
+    local st = npc_state[npc:id()]
+    if not st then return end
+    local now = time_global()
+    if st.update_seen then
+        st.update_motion = (st.update_motion or 0) + math.min(now - st.update_seen, PACE_STEP_MS)
+    end
+    st.update_seen = now
+end
+
+-- Once per tick: add the time the NPC was really given to move to st.motion.
+function track_motion(st, npc_pos, now)
+    local counted = st.update_motion or 0
+    st.update_motion = 0
+    local elapsed = now - (st.motion_tick or now)
+    st.motion_tick = now
+    if not db.actor or npc_pos:distance_to(db.actor:position()) <= FULL_PACE_DIST then counted = elapsed end
+    counted = math.min(counted, elapsed)
+    st.motion = (st.motion or 0) + counted
+    st.pace = elapsed > 0 and counted / elapsed or 1
+end
+
+-- (Re)start one of the stuck clocks, remembering how much motion the NPC had been given by then.
+function start_clock(st, time_key, now)
+    st[time_key] = now
+    st.motion_at = st.motion_at or {}
+    st.motion_at[time_key] = st.motion
+end
+
+local function push_clock_out(st, time_key, idle, idle_motion)
+    if not st[time_key] then return end
+    st[time_key] = st[time_key] + idle
+    local at = st.motion_at and st.motion_at[time_key]
+    if at then st.motion_at[time_key] = at + idle_motion end
+end
+
+-- `dist` scaled to the pace the NPC has been given since the clock started.
+local function scaled_progress(st, time_key, dist, now)
+    local at = st.motion_at and st.motion_at[time_key]
+    local elapsed = now - st[time_key]
+    if not st.motion or not at or elapsed <= 0 then return dist end
+    local pace = math.min(1, (st.motion - at) / elapsed)
+    return math.max(MIN_PROGRESS_DIST, dist * pace)
+end
+
+-- True once the NPC has gone npc_stuck_timeout seconds without STUCK_PROGRESS_DIST (at its pace)
+-- of net progress. Re-anchors on progress. anchor_key/time_key pick the state fields, so it serves
 -- both stalls.
 function stuck_since(st, anchor_key, time_key, npc_pos, now)
     add_walked(st, npc_pos)
+    st.needed = st[time_key] and scaled_progress(st, time_key, STUCK_PROGRESS_DIST, now)
     if not st[anchor_key] or not st[time_key]
-       or npc_pos:distance_to(st[anchor_key]) >= STUCK_PROGRESS_DIST then
-        st[anchor_key], st[time_key] = npc_pos, now
+       or npc_pos:distance_to(st[anchor_key]) >= st.needed then
+        st[anchor_key] = npc_pos
+        start_clock(st, time_key, now)
         reset_walked(st, npc_pos)
         return false
     end
@@ -217,34 +287,35 @@ end
 -- STUCK_HARD_PROGRESS_DIST away (NPC pacing a chokepoint keeps re-anchoring the soft timer, so
 -- this is the guaranteed escape; an NPC on a long detour keeps restarting this one)
 -- Both clocks only run while the NPC is travelling: time spent fighting or standing where it
--- means to stand is pushed out of them. Arriving at a waypoint restarts both.
+-- means to stand is pushed out of them. Arriving at a waypoint restarts both. Both distances are
+-- scaled by the NPC's pace, so a distant one is only stuck if it lags what the engine allows it.
 function avoidance_stalled(npc, st, npc_pos, now, stuck_ms, arrived)
     if arrived then st.restrict_start, st.avoid_since = nil, nil end
 
-    local last_tick = st.stall_tick
-    st.stall_tick = now
+    local last_tick, last_motion = st.stall_tick, st.stall_motion
+    st.stall_tick, st.stall_motion = now, st.motion
     if last_tick and not is_travelling(npc) then
         local idle = now - last_tick
-        if st.restrict_start then st.restrict_start = st.restrict_start + idle end
-        if st.avoid_since then st.avoid_since = st.avoid_since + idle end
+        local idle_motion = (st.motion or 0) - (last_motion or 0)
+        push_clock_out(st, "restrict_start", idle, idle_motion)
+        push_clock_out(st, "avoid_since", idle, idle_motion)
         st.walk_pos = npc_pos
     else
         add_walked(st, npc_pos)
     end
 
-    if not st.restrict_anchor_pos or not st.restrict_start then
+    st.needed = st.restrict_start and scaled_progress(st, "restrict_start", STUCK_PROGRESS_DIST, now)
+    if not st.restrict_anchor_pos or not st.restrict_start
+       or npc_pos:distance_to(st.restrict_anchor_pos) >= st.needed then
         st.restrict_anchor_pos = npc_pos
-        st.restrict_start      = now
-        reset_walked(st, npc_pos)
-    elseif npc_pos:distance_to(st.restrict_anchor_pos) >= STUCK_PROGRESS_DIST then
-        st.restrict_anchor_pos = npc_pos
-        st.restrict_start      = now
+        start_clock(st, "restrict_start", now)
         reset_walked(st, npc_pos)
     end
 
     if not st.avoid_since or not st.avoid_anchor_pos
-       or npc_pos:distance_to(st.avoid_anchor_pos) >= STUCK_HARD_PROGRESS_DIST then
-        st.avoid_since      = now
+       or npc_pos:distance_to(st.avoid_anchor_pos)
+          >= scaled_progress(st, "avoid_since", STUCK_HARD_PROGRESS_DIST, now) then
+        start_clock(st, "avoid_since", now)
         st.avoid_anchor_pos = npc_pos
     end
 
