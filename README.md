@@ -2,16 +2,16 @@
 
 A script mod for S.T.A.L.K.E.R. Anomaly and GAMMA. Stalkers notice anomalies, walk around them, throw bolts to probe them, and can be hurt or killed when they get it wrong.
 
-This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_MAI), which is based on [AllC0r3's original MAI](https://github.com/AllC0r3/Anomaly_MAI). It builds on NDA v3.0 and reworks how stalkers avoid, touch and escape anomalies.
+This is a fork of [Priler's NDA](https://github.com/Priler/Anomaly_NDA), which is based on [AllC0r3's original MAI](https://github.com/AllC0r3/Anomaly_MAI). It builds on NDA v3.0 and reworks how stalkers avoid, touch and escape anomalies. See the [changelog](CHANGELOG.md) for what changed and when.
 
 ## What the mod does
 
 - **Detection.** A stalker who comes within 30 m of an anomaly gets a chance to notice it. The chance depends on rank, on whether they are standing, walking, running or fighting, and on the anomaly: fire is easier to see, gravity harder. By default, a stalker who is calmly walking or standing always notices.
 - **Avoidance.** Noticed anomalies are blocked off in that stalker's pathfinding, so they walk around them. Each squad also has a scout, its highest-ranked member, who probes with bolts.
-- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever sees one coming, or is hit by one, runs clear of it and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight gets clear before fighting on.
+- **Escape.** A stalker who gets hit backs out of the anomaly, and sprints if that isn't working. One on patrol, whose route may lead straight back in, runs to a spot clear of it instead. One who can't find a way around eventually runs through. Anomalies that move, like ghosts, can't be walked around, so whoever sees one coming, or is hit by one, runs clear of it and of any others nearby. One who is boxed in may slip past, if there is room and they pass their detection roll. A stalker whose camp is in their path keeps away until they move off, and one in a fight, or on the way to help someone, gets clear first. Stalkers who end up closed in between blocked anomalies are let out.
 - **Damage.** Anomalies can hurt and kill stalkers, who cry out as they do when shot. Outfits and helmets protect stalkers as well as they would protect you, higher ranks shrug off a little more, and a kill limit prevents mass die-offs.
 - **Campfires.** New dynamic anomalies aren't placed on top of campfires. This works with Dynamic Anomalies Overhaul and Arrival, and does nothing without either.
-- **Healing and looting.** Stalkers don't stop to heal inside an anomaly, or walk into one to loot a corpse.
+- **Healing and looting.** Stalkers don't stop to heal inside an anomaly, or walk into one to loot a corpse. One who touches an anomaly while looting, picking something up or busy around camp drops it and backs out.
 
 Mutants are not affected. Avoidance is switched off in underground labs and a few very small levels.
 
@@ -115,7 +115,8 @@ Overall, stalkers make more believable mistakes and are better at surviving them
 
 ### Settings
 
-- **Presets.** *Conservative* is the default. *Realistic* makes anomalies dangerous at all times, with no kill limit and no distance limit around the player. Every rank up to Veteran also misses more of them, most of all when walking or standing. Stalkers notice them from 20 m instead of 30 m and only warn squadmates within 15 m. *Deadly Zone* goes further: squadmates don't warn each other, anomalies are only noticed from 15 m, and every rank up to Expert misses even more of them.
+- **Presets.** *Conservative* is the default. *Realistic* makes anomalies dangerous at all times, with no kill limit and no distance limit around the player. Every rank up to Veteran also misses more of them, most of all when walking or standing. Stalkers notice them from 20 m instead of 30 m and only warn squadmates within 15 m. *Deadly Zone* goes further: squadmates don't warn each other, anomalies are only noticed from 15 m, and every rank up to Expert misses even more of them. See the [odds](#detection-odds) below.
+- **Fire and gravity multipliers** set how much easier fire (x0.7) and how much harder gravity and steam (x1.3) are to notice.
 - **Shared Squad Memory**, on by default, can be turned off. **Squad Sharing Range** sets how close squadmates have to be.
 - **Stay Active During Emissions**, off by default. When it's off, the mod pauses during emissions and psi storms, as in v3.0.
 - **Keep Anomalies Off Campfires**, on by default. Anomalies already on a map stay until you come back to it after an emission.
@@ -129,6 +130,25 @@ These defaults changed:
 | Combat miss multiplier | 3.0 | 1.5 |
 | Anomaly memory | 30 s | 60 s |
 | Stuck timeout | 20 s | 40 s |
+
+### Detection odds
+
+The chance (%) that a stalker on their own notices an anomaly when **walking / running / fighting**, before the fire and gravity multipliers:
+
+| Rank | Conservative | Realistic | Deadly Zone |
+|---|---|---|---|
+| Novice | 100 / 16 / 0 | 25 / 10 / 0 | 15 / 0 / 0 |
+| Trainee | 100 / 28 / 10 | 35 / 22 / 3 | 25 / 0 / 0 |
+| Experienced | 100 / 40 / 25 | 45 / 34 / 18 | 40 / 16 / 4 |
+| Professional | 100 / 52 / 40 | 55 / 46 / 33 | 50 / 30 / 20 |
+| Veteran | 100 / 64 / 55 | 65 / 58 / 48 | 60 / 44 / 36 |
+| Expert | 100 / 76 / 70 | 80 / 76 / 70 | 75 / 65 / 60 |
+| Master | 100 / 88 / 85 | 90 / 88 / 85 | 90 / 86 / 84 |
+| Legend | 100 / 94 / 93 | 95 / 94 / 93 | 95 / 93 / 92 |
+
+In Conservative and Realistic, squadmates nearby share what they notice, so a squad's odds are better than these.
+
+The [detection chances spreadsheet](https://docs.google.com/spreadsheets/d/1dHQrwM5JwFEo5leo4NzJjmStmXrm90Z5JTi6ONKOMCY/edit?usp=sharing) (view only) has the formulas behind these numbers, the odds for a whole squad, and a comparison between presets. To switch presets or try your own numbers, open it and choose **File > Make a copy**.
 
 ### Under the hood
 
@@ -147,7 +167,10 @@ The [modded exes](https://github.com/themrdemonized/xray-monolith) are recommend
 
 ## Known issues
 
-- Stalkers using camp, camper or smart cover behaviour, or looting a corpse, can be slower to react to an anomaly than those on patrol.
+- Stalkers in smart cover can be slower to react to an anomaly than others.
+- A stalker in the middle of an animation, such as sitting or searching a body, finishes it before running.
+- A stalker sent to a lookout post on the far side of blocked anomalies can stand around instead of going there.
+- The sprint after repeated hits has no direction, so it can cross the middle of the anomaly. Running from a moving anomaly can also lead through a still one.
 - Some anomalies can't be blocked in pathfinding because their shape doesn't cover any walkable ground the AI knows about. Stalkers rely on bolts and backing out there.
 
 ## For developers
@@ -160,7 +183,7 @@ luajit tests/run.lua
 
 They run outside the game, using stand-ins for the engine functions.
 
-Turn on **Debug Mode** in the settings to write `[NDA]` lines to the game log. Verbose Debug adds much more and is rarely needed.
+Turn on **Debug Mode** in the settings to write `[NDA]` lines to the game log. Verbose Debug adds much more and is rarely needed. `playtests/stats.lua` turns a game log into statistics.
 
 ## Credits
 
